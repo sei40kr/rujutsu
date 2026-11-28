@@ -76,7 +76,7 @@ Defaults (override any of these via config; see below):
 | `z O` / `z C` | Open / close section recursively |
 | `z r` / `z m` | Open / close one fold level |
 | `z R` / `z M` | Open / close all sections |
-| `RET` / `d` | Visit item (open revision / diff) |
+| `RET` | Visit item (open revision / operation) |
 | `/` | Search in buffer |
 
 ### Actions
@@ -112,6 +112,7 @@ Defaults (override any of these via config; see below):
 | `f` | Fetch |
 | `l` | Log |
 | `R` | Restore |
+| `d` | Diff |
 
 In the operation-log buffer, `r` restores to the selected operation instead of
 opening the rebase menu.

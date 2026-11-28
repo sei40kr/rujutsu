@@ -93,6 +93,7 @@ pub enum Menu {
     Fetch,
     Log,
     Restore,
+    Diff,
 }
 
 pub struct CommandInfo {
@@ -274,6 +275,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         "Open the fetch menu",
     ),
     ci(Command::Transient(Menu::Log), "log", "Open the log menu"),
+    ci(Command::Transient(Menu::Diff), "diff", "Open the diff menu"),
     ci(
         Command::Transient(Menu::Restore),
         "restore",

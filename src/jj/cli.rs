@@ -9,10 +9,10 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use super::op::{
-    Author, BookmarkOp, Checkout, Commit, Deletions, Describe, DiffTool, EmptiedCommits,
-    EmptiedSource, Fetch, LogQuery, LogScope, Message, NewChange, OperationId, Placement, Push,
-    PushScope, Rebase, RebaseKind, Restore, RestoreDescendants, RestoreSource, Revset, RunMode,
-    Squash, SquashMessage, SquashSource,
+    Author, BookmarkOp, Checkout, Commit, Deletions, Describe, DiffFormat, DiffQuery, DiffRange,
+    DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, NewChange,
+    OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore, RestoreDescendants,
+    RestoreSource, Revset, RunMode, Squash, SquashMessage, SquashSource, Whitespace,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -342,6 +342,50 @@ impl Jj for JjCli {
         Ok(RevisionView {
             header,
             files: parse::parse_diff(&diff),
+        })
+    }
+
+    fn diff(&self, q: &DiffQuery) -> Result<RevisionView, JjError> {
+        let mut a = vec!["diff"];
+        match &q.range {
+            DiffRange::Revisions(r) => a.extend(["-r", r.as_str()]),
+            DiffRange::Between { from, to } => {
+                if let Some(r) = from {
+                    a.extend(["--from", r.as_str()]);
+                }
+                if let Some(r) = to {
+                    a.extend(["--to", r.as_str()]);
+                }
+            }
+        }
+        a.push(match q.format {
+            DiffFormat::Git => "--git",
+            DiffFormat::ColorWords => "--color-words",
+            DiffFormat::Stat => "--stat",
+            DiffFormat::Summary => "--summary",
+        });
+        match q.whitespace {
+            Whitespace::Exact => {}
+            Whitespace::IgnoreChange => a.push("--ignore-space-change"),
+            Whitespace::IgnoreAll => a.push("--ignore-all-space"),
+        }
+        let context = q.context.map(|n| n.to_string());
+        if let Some(n) = &context {
+            a.extend(["--context", n.as_str()]);
+        }
+        if let Some(f) = &q.fileset {
+            a.extend(["--", f.as_str()]);
+        }
+        let out = self.read(&a)?.stdout;
+        Ok(match q.format {
+            DiffFormat::Git => RevisionView {
+                header: String::new(),
+                files: parse::parse_diff(&out),
+            },
+            _ => RevisionView {
+                header: out,
+                files: Vec::new(),
+            },
         })
     }
 

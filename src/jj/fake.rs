@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::op::{
-    BookmarkOp, Commit, Describe, DiffTool, Fetch, LogQuery, Message, NewChange, OperationId, Push,
-    Rebase, Restore, Revset, Squash, SquashMessage,
+    BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, NewChange,
+    OperationId, Push, Rebase, Restore, Revset, Squash, SquashMessage,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{Jj, JjError, Outcome};
@@ -14,6 +14,7 @@ use super::{Jj, JjError, Outcome};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
     Log(LogQuery),
+    Diff(DiffQuery),
     Describe(Describe, Option<Message>),
     Commit(Commit, Option<Message>),
     NewChange(NewChange),
@@ -71,6 +72,10 @@ impl Jj for FakeJj {
         Ok(Vec::new())
     }
     fn revision(&self, _: &Revset) -> Result<RevisionView, JjError> {
+        Ok(RevisionView::default())
+    }
+    fn diff(&self, query: &DiffQuery) -> Result<RevisionView, JjError> {
+        self.calls.lock().unwrap().push(Call::Diff(query.clone()));
         Ok(RevisionView::default())
     }
     fn op_log(&self) -> Result<Vec<OpLogRow>, JjError> {

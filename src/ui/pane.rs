@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::command::{FoldCmd, NavCmd};
-use crate::jj::op::{LogQuery, RepoPath, Revset};
+use crate::jj::op::{DiffQuery, LogQuery, RepoPath, Revset};
 use crate::jj::types::{DiffArea, FileDiff};
 use crate::keymap::PaneKind;
 use crate::ui::section::{flatten, FlatLine, Section, SectionId, SectionValue};
@@ -28,6 +28,7 @@ pub struct Pane {
     pub log_query: Option<LogQuery>,
     /// For a `Revision` pane: the revision it shows, so `g` can reload it.
     pub rev: Option<Revset>,
+    pub diff_query: Option<DiffQuery>,
     /// Memoized `find_matches` result for the query; dropped whenever `flat`
     /// is rebuilt.
     search_cache: Option<(String, Vec<usize>)>,
@@ -58,6 +59,7 @@ impl Pane {
             committed: Vec::new(),
             log_query: None,
             rev: None,
+            diff_query: None,
             search_cache: None,
         }
     }

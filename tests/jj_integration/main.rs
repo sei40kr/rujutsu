@@ -13,6 +13,7 @@ mod absorb;
 mod bookmark;
 mod commit;
 mod describe;
+mod diff;
 mod duplicate;
 mod edit;
 mod fetch;

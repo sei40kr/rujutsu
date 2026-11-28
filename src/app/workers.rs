@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use crate::jj::op::{LogQuery, OperationId, Revset};
+use crate::jj::op::{DiffQuery, LogQuery, OperationId, Revset};
 use crate::jj::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use crate::jj::{Jj, JjError, Outcome};
 use crate::keymap::PaneKind;
@@ -55,6 +55,13 @@ impl App {
                         return;
                     }
                 }
+                PaneKind::Diff => {
+                    if let Some(query) = pane.diff_query.clone() {
+                        let title = pane.title.clone();
+                        self.load_diff(title, query, true);
+                        return;
+                    }
+                }
                 PaneKind::OpLog => {
                     self.load_op_log(true);
                     return;
@@ -91,6 +98,24 @@ impl App {
         thread::spawn(move || {
             let view = jj.revision(&rev).unwrap_or_default();
             let _ = tx.send(AppEvent::RevisionReady { rev, view, replace });
+        });
+    }
+
+    pub(super) fn load_diff(&mut self, title: String, query: DiffQuery, replace: bool) {
+        self.busy = Some(format!("loading {title}"));
+        let jj = self.jj.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let view = jj.diff(&query).unwrap_or_else(|e| RevisionView {
+                header: e.to_string(),
+                files: Vec::new(),
+            });
+            let _ = tx.send(AppEvent::DiffReady {
+                title,
+                query,
+                view,
+                replace,
+            });
         });
     }
 
@@ -208,6 +233,29 @@ impl App {
         } else {
             let mut pane = Pane::new(PaneKind::Revision, rev.to_string(), root);
             pane.rev = Some(rev);
+            pane.committed = view.files;
+            self.panes.push(pane);
+        }
+    }
+
+    pub(super) fn on_diff_ready(
+        &mut self,
+        title: String,
+        query: DiffQuery,
+        view: RevisionView,
+        replace: bool,
+    ) {
+        self.busy = None;
+        let root = build::build_revision(&self.theme, &view.header, &view.files);
+        let top_is_diff = self.panes.last().map(|p| p.kind) == Some(PaneKind::Diff);
+        if replace && top_is_diff {
+            if let Some(pane) = self.panes.last_mut() {
+                pane.committed = view.files;
+                pane.replace_tree(root);
+            }
+        } else {
+            let mut pane = Pane::new(PaneKind::Diff, title, root);
+            pane.diff_query = Some(query);
             pane.committed = view.files;
             self.panes.push(pane);
         }

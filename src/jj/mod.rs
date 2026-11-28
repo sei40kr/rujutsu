@@ -14,8 +14,8 @@ pub mod fake;
 use std::path::Path;
 
 use op::{
-    BookmarkOp, Commit, Describe, DiffTool, Fetch, LogQuery, Message, NewChange, OperationId, Push,
-    Rebase, Restore, Revset, Squash, SquashMessage,
+    BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, NewChange,
+    OperationId, Push, Rebase, Restore, Revset, Squash, SquashMessage,
 };
 use types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 
@@ -59,6 +59,7 @@ pub trait Jj: Send + Sync {
     fn snapshot(&self, log_revset: Option<&Revset>) -> Result<StatusSnapshot, JjError>;
     fn log(&self, query: &LogQuery) -> Result<Vec<LogRow>, JjError>;
     fn revision(&self, rev: &Revset) -> Result<RevisionView, JjError>;
+    fn diff(&self, query: &DiffQuery) -> Result<RevisionView, JjError>;
     fn op_log(&self) -> Result<Vec<OpLogRow>, JjError>;
     fn op_show(&self, op: &OperationId) -> Result<String, JjError>;
 

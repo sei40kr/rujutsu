@@ -462,6 +462,41 @@ pub struct LogQuery {
     pub limit: Option<NonZeroUsize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiffRange {
+    Revisions(Revset),
+    Between {
+        from: Option<Revset>,
+        to: Option<Revset>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DiffFormat {
+    #[default]
+    Git,
+    ColorWords,
+    Stat,
+    Summary,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Whitespace {
+    #[default]
+    Exact,
+    IgnoreChange,
+    IgnoreAll,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffQuery {
+    pub range: DiffRange,
+    pub fileset: Option<Fileset>,
+    pub format: DiffFormat,
+    pub context: Option<usize>,
+    pub whitespace: Whitespace,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -28,7 +28,7 @@ use crossbeam_channel::Sender;
 use ratatui::crossterm::event::KeyEvent;
 
 use crate::command::{Command, NavCmd};
-use crate::jj::op::{Invalid, LogQuery, OperationId, Revset};
+use crate::jj::op::{DiffQuery, Invalid, LogQuery, OperationId, Revset};
 use crate::jj::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use crate::jj::{Jj, JjError, Outcome};
 use crate::keymap::{KeyPress, Keymaps, PaneKind};
@@ -62,6 +62,12 @@ pub enum AppEvent {
     /// A revision buffer's content arrived.
     RevisionReady {
         rev: Revset,
+        view: RevisionView,
+        replace: bool,
+    },
+    DiffReady {
+        title: String,
+        query: DiffQuery,
         view: RevisionView,
         replace: bool,
     },
@@ -232,6 +238,12 @@ impl App {
             AppEvent::RevisionReady { rev, view, replace } => {
                 self.on_revision_ready(rev, view, replace)
             }
+            AppEvent::DiffReady {
+                title,
+                query,
+                view,
+                replace,
+            } => self.on_diff_ready(title, query, view, replace),
             AppEvent::OpLogReady { rows, replace } => self.on_op_log_ready(rows, replace),
             AppEvent::OpShowReady { op, text } => self.on_op_show_ready(op, text),
             AppEvent::RepoChanged => self.refresh(),
@@ -406,6 +418,67 @@ mod tests {
         };
         app.invoke_transient(TransientAction::RestoreChangesIn(choices));
         assert!(app.take_editor_request().is_none());
+        assert!(fake.calls().is_empty());
+        assert!(app.message.is_some());
+    }
+
+    #[test]
+    fn diff_defaults_to_the_revision_at_point_and_opens_a_buffer() {
+        use crate::jj::op::{DiffQuery, DiffRange};
+        use crate::ui::transient::DiffChoices;
+        let (mut app, fake, rx) = app();
+        app.invoke_transient(TransientAction::Diff(DiffChoices::default()));
+        app.update(rx.recv().unwrap());
+        assert_eq!(
+            fake.calls(),
+            vec![Call::Diff(DiffQuery {
+                range: DiffRange::Revisions(Revset::working_copy()),
+                fileset: None,
+                format: Default::default(),
+                context: None,
+                whitespace: Default::default(),
+            })]
+        );
+        assert_eq!(app.panes.last().map(|p| p.kind), Some(PaneKind::Diff));
+    }
+
+    #[test]
+    fn diff_with_only_from_or_to_keeps_the_other_side_unset() {
+        use crate::jj::op::{DiffQuery, DiffRange};
+        use crate::ui::transient::DiffChoices;
+        let main = Revset::parse("main").unwrap();
+        for (from, to) in [(Some(main.clone()), None), (None, Some(main.clone()))] {
+            let (mut app, fake, rx) = app();
+            let choices = DiffChoices {
+                from: from.clone(),
+                to: to.clone(),
+                ..DiffChoices::default()
+            };
+            app.invoke_transient(TransientAction::Diff(choices));
+            app.update(rx.recv().unwrap());
+            assert_eq!(
+                fake.calls(),
+                vec![Call::Diff(DiffQuery {
+                    range: DiffRange::Between { from, to },
+                    fileset: None,
+                    format: Default::default(),
+                    context: None,
+                    whitespace: Default::default(),
+                })]
+            );
+        }
+    }
+
+    #[test]
+    fn diff_refuses_revisions_with_from_to() {
+        use crate::ui::transient::DiffChoices;
+        let (mut app, fake, _rx) = app();
+        let choices = DiffChoices {
+            revisions: Some(Revset::parse("main").unwrap()),
+            to: Some(Revset::parse("@").unwrap()),
+            ..DiffChoices::default()
+        };
+        app.invoke_transient(TransientAction::Diff(choices));
         assert!(fake.calls().is_empty());
         assert!(app.message.is_some());
     }

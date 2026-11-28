@@ -248,6 +248,7 @@ pub enum PaneKind {
     Status,
     Log,
     Revision,
+    Diff,
     OpLog,
     /// Read-only text buffer showing `jj op show` output.
     OpShow,
@@ -329,7 +330,6 @@ pub fn default_keymaps() -> Keymaps {
         ("z j", Nav(NextSection)),
         ("z k", Nav(PrevSection)),
         ("RET", Visit),
-        ("d", Visit),
         ("/", Search),
         ("x", AbandonOrRestore),
         ("e", Edit),
@@ -351,6 +351,7 @@ pub fn default_keymaps() -> Keymaps {
         ("f", Transient(Menu::Fetch)),
         ("l", Transient(Menu::Log)),
         ("R", Transient(Menu::Restore)),
+        ("d", Transient(Menu::Diff)),
         ("?", Help),
         ("O", OpLog),
         ("$", ProcessLog),

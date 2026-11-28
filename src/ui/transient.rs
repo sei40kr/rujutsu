@@ -13,9 +13,9 @@ use ratatui::text::{Line, Span};
 
 use crate::command::Menu;
 use crate::jj::op::{
-    Author, Checkout, Deletions, DiffTool, EmptiedCommits, EmptiedSource, Fetch, Fileset, Invalid,
-    Placement, PushOptions, RebaseKind, RestoreDescendants, Revset, RunMode, SquashDescription,
-    SquashOptions,
+    Author, Checkout, Deletions, DiffFormat, DiffTool, EmptiedCommits, EmptiedSource, Fetch,
+    Fileset, Invalid, Placement, PushOptions, RebaseKind, RestoreDescendants, Revset, RunMode,
+    SquashDescription, SquashOptions, Whitespace,
 };
 use crate::keymap::KeyPress;
 use crate::theme::Theme;
@@ -52,6 +52,7 @@ pub enum TransientAction {
     Restore(RestoreChoices),
     /// Undo the changes in the revision at point.
     RestoreChangesIn(RestoreChoices),
+    Diff(DiffChoices),
 }
 
 pub enum Item<S: 'static> {
@@ -555,6 +556,141 @@ pub static RESTORE: MenuDef<RestoreChoices> = MenuDef {
     ],
 };
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiffChoices {
+    pub revisions: Option<Revset>,
+    pub from: Option<Revset>,
+    pub to: Option<Revset>,
+    pub fileset: Option<Fileset>,
+    pub format: DiffFormat,
+    pub context: Option<usize>,
+    pub whitespace: Whitespace,
+}
+
+fn pick<T: Copy + Default + PartialEq>(field: &mut T, v: T) {
+    *field = if *field == v { T::default() } else { v };
+}
+
+pub static DIFF: MenuDef<DiffChoices> = MenuDef {
+    title: "Diff",
+    groups: &[
+        Group {
+            title: "Arguments",
+            items: &[
+                Item::Arg {
+                    key: "-r",
+                    label: "--revisions",
+                    desc: "Revisions to diff (default: revision at point)",
+                    set: |c, t| {
+                        c.revisions = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.revisions.as_ref().map(ToString::to_string),
+                },
+                Item::Arg {
+                    key: "-f",
+                    label: "--from",
+                    desc: "Show changes from this revision",
+                    set: |c, t| {
+                        c.from = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.from.as_ref().map(ToString::to_string),
+                },
+                Item::Arg {
+                    key: "-t",
+                    label: "--to",
+                    desc: "Show changes to this revision",
+                    set: |c, t| {
+                        c.to = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.to.as_ref().map(ToString::to_string),
+                },
+                Item::Arg {
+                    key: "--",
+                    label: "--",
+                    desc: "Diff only these paths (fileset)",
+                    set: |c, t| {
+                        c.fileset = optional(t, Fileset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.fileset.as_ref().map(ToString::to_string),
+                },
+            ],
+        },
+        Group {
+            title: "Format",
+            items: &[
+                Item::Switch {
+                    key: "-g",
+                    label: "--git",
+                    desc: "Git format, one section per file",
+                    toggle: |c| c.format = DiffFormat::Git,
+                    is_on: |c| c.format == DiffFormat::Git,
+                },
+                Item::Switch {
+                    key: "-W",
+                    label: "--color-words",
+                    desc: "Word-level diff",
+                    toggle: |c| pick(&mut c.format, DiffFormat::ColorWords),
+                    is_on: |c| c.format == DiffFormat::ColorWords,
+                },
+                Item::Switch {
+                    key: "-S",
+                    label: "--stat",
+                    desc: "Histogram of changes",
+                    toggle: |c| pick(&mut c.format, DiffFormat::Stat),
+                    is_on: |c| c.format == DiffFormat::Stat,
+                },
+                Item::Switch {
+                    key: "-s",
+                    label: "--summary",
+                    desc: "Changed paths only",
+                    toggle: |c| pick(&mut c.format, DiffFormat::Summary),
+                    is_on: |c| c.format == DiffFormat::Summary,
+                },
+                Item::Arg {
+                    key: "-c",
+                    label: "--context",
+                    desc: "Lines of context",
+                    set: |c, t| {
+                        c.context = if t.is_empty() {
+                            None
+                        } else {
+                            Some(t.parse().map_err(|_| format!("not a line count: {t}"))?)
+                        };
+                        Ok(())
+                    },
+                    shown: |c| c.context.map(|n| n.to_string()),
+                },
+                Item::Switch {
+                    key: "-b",
+                    label: "--ignore-space-change",
+                    desc: "Ignore changes in amount of whitespace",
+                    toggle: |c| pick(&mut c.whitespace, Whitespace::IgnoreChange),
+                    is_on: |c| c.whitespace == Whitespace::IgnoreChange,
+                },
+                Item::Switch {
+                    key: "-w",
+                    label: "--ignore-all-space",
+                    desc: "Ignore all whitespace",
+                    toggle: |c| pick(&mut c.whitespace, Whitespace::IgnoreAll),
+                    is_on: |c| c.whitespace == Whitespace::IgnoreAll,
+                },
+            ],
+        },
+        Group {
+            title: "Actions",
+            items: &[Item::Action {
+                key: "d",
+                desc: "Diff",
+                build: |c| TransientAction::Diff(c.clone()),
+            }],
+        },
+    ],
+};
+
 /// Open a `Command::Transient(menu)`. A new menu adds one arm here and
 /// nothing in `App::dispatch`.
 pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
@@ -569,6 +705,7 @@ pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
         Menu::Fetch => Box::new(TransientState::new(&FETCH)),
         Menu::Log => Box::new(TransientState::new(&LOG)),
         Menu::Restore => Box::new(TransientState::new(&RESTORE)),
+        Menu::Diff => Box::new(TransientState::new(&DIFF)),
     }
 }
 
@@ -770,6 +907,18 @@ mod tests {
                 description: SquashDescription::UseDestination,
             }))
         );
+    }
+
+    #[test]
+    fn diff_formats_are_exclusive() {
+        let mut st = TransientState::new(&DIFF);
+        for c in ['-', 'W', '-', 'S'] {
+            st.on_key(&key(c));
+        }
+        assert_eq!(st.choices.format, DiffFormat::Stat);
+        st.on_key(&key('-'));
+        st.on_key(&key('S'));
+        assert_eq!(st.choices.format, DiffFormat::Git);
     }
 
     #[test]

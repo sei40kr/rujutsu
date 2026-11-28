@@ -9,6 +9,7 @@
 //! the port. Nothing here spells a command line.
 
 mod bookmark;
+mod diff;
 mod log;
 mod rebase;
 mod remote;
@@ -38,6 +39,7 @@ impl App {
             Push(..) | PushBookmark(..) | PushChange(..) | Fetch(..) => self.remote_action(action),
             LogDefault(..) | LogAll(..) | LogRevset(..) => self.log_action(action),
             Restore(..) | RestoreChangesIn(..) => self.restore_action(action),
+            Diff(choices) => self.diff_action(choices),
         }
     }
 }
