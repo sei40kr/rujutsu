@@ -383,6 +383,98 @@ mod tests {
     }
 
     #[test]
+    fn revert_defaults_to_the_revision_at_point_onto_the_working_copy() {
+        use crate::jj::op::{Revert, RevertDestination};
+        let (mut app, fake, rx) = app();
+        app.invoke_transient(TransientAction::Revert(Default::default()));
+        settle(&mut app, &rx);
+        assert_eq!(
+            fake.calls(),
+            vec![Call::Revert(Revert {
+                revisions: Revset::working_copy(),
+                destination: RevertDestination::Onto(Revset::working_copy()),
+            })]
+        );
+    }
+
+    #[test]
+    fn revert_maps_the_picked_destination() {
+        use crate::jj::op::{Revert, RevertDestination};
+        use crate::ui::transient::RevertChoices;
+        let r = |s| Revset::parse(s).unwrap();
+        let cases = [
+            (Some("a"), None, None, RevertDestination::Onto(r("a"))),
+            (None, Some("a"), None, RevertDestination::After(r("a"))),
+            (None, None, Some("b"), RevertDestination::Before(r("b"))),
+            (
+                None,
+                Some("a"),
+                Some("b"),
+                RevertDestination::Between {
+                    after: r("a"),
+                    before: r("b"),
+                },
+            ),
+        ];
+        for (onto, after, before, destination) in cases {
+            let (mut app, fake, rx) = app();
+            app.invoke_transient(TransientAction::Revert(RevertChoices {
+                revisions: Some(r("main")),
+                onto: onto.map(r),
+                after: after.map(r),
+                before: before.map(r),
+            }));
+            settle(&mut app, &rx);
+            assert_eq!(
+                fake.calls(),
+                vec![Call::Revert(Revert {
+                    revisions: r("main"),
+                    destination,
+                })]
+            );
+        }
+    }
+
+    fn press(app: &mut App, keys: &str) {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        for c in keys.chars() {
+            app.update(AppEvent::Key(KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::NONE,
+            )));
+        }
+    }
+
+    #[test]
+    fn revision_arg_prompts_with_the_revision_picker() {
+        use crate::jj::op::{Revert, RevertDestination};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let (mut app, fake, rx) = app();
+        press(&mut app, "V-o");
+        let input = app.input.as_ref().expect("prompt open");
+        assert_eq!(input.state.filtered(), vec!["@", "@-", "trunk()"]);
+        for code in [KeyCode::Down, KeyCode::Enter] {
+            app.update(AppEvent::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        }
+        press(&mut app, "V");
+        settle(&mut app, &rx);
+        assert_eq!(
+            fake.calls(),
+            vec![Call::Revert(Revert {
+                revisions: Revset::working_copy(),
+                destination: RevertDestination::Onto(Revset::working_copy().parents()),
+            })]
+        );
+    }
+
+    #[test]
+    fn non_revision_arg_prompts_with_plain_input() {
+        let (mut app, _fake, _rx) = app();
+        press(&mut app, "l-n");
+        assert!(!app.input.as_ref().expect("prompt open").state.is_picker());
+    }
+
+    #[test]
     fn interactive_restore_changes_in_hands_over_the_terminal() {
         use crate::jj::op::{DiffTool, Restore, RestoreSource, RestoreSpec};
         use crate::ui::transient::RestoreChoices;

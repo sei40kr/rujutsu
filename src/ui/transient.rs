@@ -53,6 +53,7 @@ pub enum TransientAction {
     /// Undo the changes in the revision at point.
     RestoreChangesIn(RestoreChoices),
     Diff(DiffChoices),
+    Revert(RevertChoices),
 }
 
 pub enum Item<S: 'static> {
@@ -71,6 +72,9 @@ pub enum Item<S: 'static> {
         desc: &'static str,
         set: fn(&mut S, &str) -> Result<(), String>,
         shown: fn(&S) -> Option<String>,
+        /// Prompt with the revision picker. Its RET never submits empty
+        /// text, so selecting the arg again clears it instead.
+        revision: bool,
     },
     Action {
         key: &'static str,
@@ -425,6 +429,7 @@ pub static LOG: MenuDef<LogChoices> = MenuDef {
                     Ok(())
                 },
                 shown: |c| c.limit.map(|n| n.to_string()),
+                revision: false,
             }],
         },
         Group {
@@ -486,6 +491,7 @@ pub static RESTORE: MenuDef<RestoreChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.from.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Arg {
                     key: "-t",
@@ -496,6 +502,7 @@ pub static RESTORE: MenuDef<RestoreChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.into.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Switch {
                     key: "-d",
@@ -525,6 +532,7 @@ pub static RESTORE: MenuDef<RestoreChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.tool.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Arg {
                     key: "--",
@@ -535,6 +543,7 @@ pub static RESTORE: MenuDef<RestoreChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.fileset.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
             ],
         },
@@ -586,6 +595,7 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.revisions.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Arg {
                     key: "-f",
@@ -596,6 +606,7 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.from.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Arg {
                     key: "-t",
@@ -606,6 +617,7 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.to.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
                 Item::Arg {
                     key: "--",
@@ -616,6 +628,7 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.fileset.as_ref().map(ToString::to_string),
+                    revision: false,
                 },
             ],
         },
@@ -663,6 +676,7 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
                         Ok(())
                     },
                     shown: |c| c.context.map(|n| n.to_string()),
+                    revision: false,
                 },
                 Item::Switch {
                     key: "-b",
@@ -691,6 +705,89 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
     ],
 };
 
+/// The revert menu's choices. `onto` excludes `after`/`before`: setting
+/// one side clears the other, as jj rejects the combination.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RevertChoices {
+    pub revisions: Option<Revset>,
+    pub onto: Option<Revset>,
+    pub after: Option<Revset>,
+    pub before: Option<Revset>,
+}
+
+pub static REVERT: MenuDef<RevertChoices> = MenuDef {
+    title: "Revert",
+    groups: &[
+        Group {
+            title: "Arguments",
+            items: &[
+                Item::Arg {
+                    key: "-r",
+                    label: "--revision",
+                    desc: "Revisions to revert (default: revision at point)",
+                    set: |c, t| {
+                        c.revisions = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.revisions.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Arg {
+                    key: "-o",
+                    label: "--onto",
+                    desc: "Apply the reverse on top of (default: @)",
+                    set: |c, t| {
+                        c.onto = optional(t, Revset::parse)?;
+                        if c.onto.is_some() {
+                            c.after = None;
+                            c.before = None;
+                        }
+                        Ok(())
+                    },
+                    shown: |c| c.onto.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Arg {
+                    key: "-A",
+                    label: "--insert-after",
+                    desc: "Insert the reverse after",
+                    set: |c, t| {
+                        c.after = optional(t, Revset::parse)?;
+                        if c.after.is_some() {
+                            c.onto = None;
+                        }
+                        Ok(())
+                    },
+                    shown: |c| c.after.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Arg {
+                    key: "-B",
+                    label: "--insert-before",
+                    desc: "Insert the reverse before",
+                    set: |c, t| {
+                        c.before = optional(t, Revset::parse)?;
+                        if c.before.is_some() {
+                            c.onto = None;
+                        }
+                        Ok(())
+                    },
+                    shown: |c| c.before.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+            ],
+        },
+        Group {
+            title: "Actions",
+            items: &[Item::Action {
+                key: "V",
+                desc: "Revert",
+                build: |c| TransientAction::Revert(c.clone()),
+            }],
+        },
+    ],
+};
+
 /// Open a `Command::Transient(menu)`. A new menu adds one arm here and
 /// nothing in `App::dispatch`.
 pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
@@ -706,6 +803,7 @@ pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
         Menu::Log => Box::new(TransientState::new(&LOG)),
         Menu::Restore => Box::new(TransientState::new(&RESTORE)),
         Menu::Diff => Box::new(TransientState::new(&DIFF)),
+        Menu::Revert => Box::new(TransientState::new(&REVERT)),
     }
 }
 
@@ -719,6 +817,7 @@ pub enum TransientResult {
     Prompt {
         key: &'static str,
         desc: &'static str,
+        revision: bool,
     },
     /// Run this action; menu closes.
     Invoke(TransientAction),
@@ -793,7 +892,26 @@ impl<S: 'static> OpenMenu for TransientState<S> {
                     toggle(&mut self.choices);
                     TransientResult::Consumed
                 }
-                Item::Arg { key, desc, .. } => TransientResult::Prompt { key, desc },
+                Item::Arg {
+                    revision: true,
+                    set,
+                    shown,
+                    ..
+                } if shown(&self.choices).is_some() => {
+                    // Clearing parses "", which every revision arg accepts.
+                    let _ = set(&mut self.choices, "");
+                    TransientResult::Consumed
+                }
+                Item::Arg {
+                    key,
+                    desc,
+                    revision,
+                    ..
+                } => TransientResult::Prompt {
+                    key,
+                    desc,
+                    revision: *revision,
+                },
                 Item::Action { build, .. } => TransientResult::Invoke(build(&self.choices)),
             }
         } else if self.items().any(|i| i.key().starts_with(&self.pending)) {
@@ -930,6 +1048,7 @@ mod tests {
             TransientResult::Prompt {
                 key: "-n",
                 desc: "Limit number of revisions",
+                revision: false,
             }
         );
         st.set_value("-n", "50").unwrap();
@@ -962,6 +1081,34 @@ mod tests {
             st.on_key(&key('b')),
             TransientResult::Invoke(TransientAction::New(Placement::Before, Checkout::StayPut))
         );
+    }
+
+    #[test]
+    fn revert_onto_and_insert_exclude_each_other() {
+        let mut st = TransientState::new(&REVERT);
+        st.set_value("-A", "a").unwrap();
+        st.set_value("-B", "b").unwrap();
+        st.set_value("-o", "main").unwrap();
+        assert_eq!((&st.choices.after, &st.choices.before), (&None, &None));
+        st.set_value("-B", "b").unwrap();
+        assert_eq!(st.choices.onto, None);
+        st.set_value("-A", "a").unwrap();
+        assert_eq!(st.choices.before, Revset::parse("b").ok());
+        assert_eq!(st.choices.after, Revset::parse("a").ok());
+    }
+
+    #[test]
+    fn selecting_a_set_revision_arg_clears_it() {
+        let mut st = TransientState::new(&REVERT);
+        st.set_value("-r", "main").unwrap();
+        st.on_key(&key('-'));
+        assert_eq!(st.on_key(&key('r')), TransientResult::Consumed);
+        assert_eq!(st.choices.revisions, None);
+        st.on_key(&key('-'));
+        assert!(matches!(
+            st.on_key(&key('r')),
+            TransientResult::Prompt { revision: true, .. }
+        ));
     }
 
     #[test]

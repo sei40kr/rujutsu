@@ -347,6 +347,21 @@ pub struct Rebase {
     pub emptied: EmptiedCommits,
 }
 
+/// Where `revert` puts the reverting revisions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevertDestination {
+    Onto(Revset),
+    After(Revset),
+    Before(Revset),
+    Between { after: Revset, before: Revset },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revert {
+    pub revisions: Revset,
+    pub destination: RevertDestination,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BookmarkOp {
     Create {

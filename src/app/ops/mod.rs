@@ -14,6 +14,7 @@ mod log;
 mod rebase;
 mod remote;
 mod restore;
+mod revert;
 mod revise;
 
 use crate::command::Menu;
@@ -40,6 +41,7 @@ impl App {
             LogDefault(..) | LogAll(..) | LogRevset(..) => self.log_action(action),
             Restore(..) | RestoreChangesIn(..) => self.restore_action(action),
             Diff(choices) => self.diff_action(choices),
+            Revert(choices) => self.revert_action(choices),
         }
     }
 }

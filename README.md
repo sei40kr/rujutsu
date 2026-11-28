@@ -113,6 +113,7 @@ Defaults (override any of these via config; see below):
 | `l` | Log |
 | `R` | Restore |
 | `d` | Diff |
+| `V` | Revert |
 
 In the operation-log buffer, `r` restores to the selected operation instead of
 opening the rebase menu.

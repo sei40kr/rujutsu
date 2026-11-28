@@ -3,6 +3,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::jj::types::rev_candidates;
 use crate::keymap::{normalize, KeyPress, Lookup, PaneKind};
 use crate::ui::input::InputResult;
 use crate::ui::transient::TransientResult;
@@ -68,20 +69,31 @@ impl App {
                 TransientResult::Unbound => {
                     self.message = Some("key not bound in this menu".into());
                 }
-                TransientResult::Prompt { key, desc } => {
+                TransientResult::Prompt {
+                    key,
+                    desc,
+                    revision,
+                } => {
                     // Prompt for the value over the still-open transient; the
                     // submit callback hands it back to the menu to parse.
                     // An empty answer clears the value.
-                    self.input = Some(
-                        Input::plain(desc, move |app, value| {
-                            if let Some(t) = app.transient.as_mut() {
-                                if let Err(e) = t.set_value(key, &value) {
-                                    app.message = Some(e);
-                                }
+                    let on_submit = move |app: &mut App, value: String| {
+                        if let Some(t) = app.transient.as_mut() {
+                            if let Err(e) = t.set_value(key, &value) {
+                                app.message = Some(e);
                             }
-                        })
-                        .allow_empty(),
-                    );
+                        }
+                    };
+                    let input = if revision {
+                        let candidates = rev_candidates(self.snapshot.as_ref())
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect();
+                        Input::picker(desc, candidates, on_submit)
+                    } else {
+                        Input::plain(desc, on_submit)
+                    };
+                    self.input = Some(input.allow_empty());
                 }
                 TransientResult::Invoke(action) => {
                     self.transient = None;

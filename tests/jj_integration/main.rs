@@ -23,6 +23,7 @@ mod op;
 mod push;
 mod rebase;
 mod restore;
+mod revert;
 mod show;
 mod squash;
 mod status;

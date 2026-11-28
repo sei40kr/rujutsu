@@ -12,7 +12,8 @@ use super::op::{
     Author, BookmarkOp, Checkout, Commit, Deletions, Describe, DiffFormat, DiffQuery, DiffRange,
     DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, NewChange,
     OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore, RestoreDescendants,
-    RestoreSource, Revset, RunMode, Squash, SquashMessage, SquashSource, Whitespace,
+    RestoreSource, Revert, RevertDestination, Revset, RunMode, Squash, SquashMessage, SquashSource,
+    Whitespace,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -436,6 +437,19 @@ impl Jj for JjCli {
         let mut a = vec!["rebase", kind, op.rev.as_str(), "-d", op.onto.as_str()];
         if op.emptied == EmptiedCommits::Skip {
             a.push("--skip-emptied");
+        }
+        self.run(&a)
+    }
+
+    fn revert(&self, op: &Revert) -> Result<Outcome, JjError> {
+        let mut a = vec!["revert", "-r", op.revisions.as_str()];
+        match &op.destination {
+            RevertDestination::Onto(r) => a.extend(["-o", r.as_str()]),
+            RevertDestination::After(r) => a.extend(["-A", r.as_str()]),
+            RevertDestination::Before(r) => a.extend(["-B", r.as_str()]),
+            RevertDestination::Between { after, before } => {
+                a.extend(["-A", after.as_str(), "-B", before.as_str()])
+            }
         }
         self.run(&a)
     }

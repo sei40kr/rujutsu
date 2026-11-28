@@ -94,6 +94,7 @@ pub enum Menu {
     Log,
     Restore,
     Diff,
+    Revert,
 }
 
 pub struct CommandInfo {
@@ -280,6 +281,11 @@ pub const COMMANDS: &[CommandInfo] = &[
         Command::Transient(Menu::Restore),
         "restore",
         "Open the restore menu",
+    ),
+    ci(
+        Command::Transient(Menu::Revert),
+        "revert",
+        "Open the revert menu",
     ),
     ci(
         Command::OpRestore,
