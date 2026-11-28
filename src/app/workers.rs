@@ -289,7 +289,8 @@ impl App {
         if gen == self.refresh_gen {
             match result {
                 Ok(snapshot) => {
-                    let root = build::build_status(&self.theme, &snapshot);
+                    let root =
+                        build::build_status(&self.theme, &snapshot, self.log_revset.as_ref());
                     if let Some(pane) = self.panes.iter_mut().find(|p| p.kind == PaneKind::Status) {
                         pane.replace_tree(root);
                         pane.wc_diff = snapshot.diff.clone();

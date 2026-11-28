@@ -54,6 +54,9 @@ pub struct Section {
     /// on every refresh and fold toggle — never copies line contents.
     pub heading: Rc<Line<'static>>,
     pub body: Vec<Rc<Line<'static>>>,
+    /// Shown in place of `body` while collapsed — a log revision keeps its
+    /// graph connectors visible when its description is folded away.
+    pub folded_body: Vec<Rc<Line<'static>>>,
     pub children: Vec<Section>,
     pub collapsed: bool,
     /// When set on the root, its children render as one tight list: no
@@ -76,6 +79,7 @@ impl Section {
             value: SectionValue::Root,
             heading: Rc::default(),
             body: Vec::new(),
+            folded_body: Vec::new(),
             children: Vec::new(),
             collapsed: false,
             compact: false,
@@ -95,6 +99,7 @@ impl Section {
             value,
             heading: Rc::new(heading),
             body: Vec::new(),
+            folded_body: Vec::new(),
             children: Vec::new(),
             collapsed: false,
             compact: false,
@@ -217,6 +222,12 @@ fn flatten_into(s: &Section, path: Vec<usize>, out: &mut Vec<FlatLine>) {
         fill_bg: None,
     });
     if s.collapsed {
+        for l in &s.folded_body {
+            out.push(FlatLine {
+                line: l.clone(),
+                ..spacer(path.clone(), s.id)
+            });
+        }
         return;
     }
     for (i, l) in s.body.iter().enumerate() {

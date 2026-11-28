@@ -4,6 +4,7 @@ use std::num::NonZeroUsize;
 
 use crate::jj::op::{LogQuery, LogScope, Revset};
 use crate::jj::types::rev_candidates;
+use crate::ui::build::log_title;
 use crate::ui::transient::TransientAction;
 
 use super::super::{App, Input};
@@ -12,15 +13,18 @@ impl App {
     pub(super) fn log_action(&mut self, action: TransientAction) {
         match action {
             TransientAction::LogDefault(limit) => {
+                let title = log_title(self.log_revset.as_ref(), limit);
                 let scope = match &self.log_revset {
                     Some(r) => LogScope::Revset(r.clone()),
                     None => LogScope::Default,
                 };
-                self.load_log("Log".into(), LogQuery { scope, limit }, false);
+                self.load_log(title, LogQuery { scope, limit }, false);
             }
             TransientAction::LogAll(limit) => {
-                let scope = LogScope::Revset(Revset::parse("::").expect("literal revset"));
-                self.load_log("Log ::".into(), LogQuery { scope, limit }, false);
+                let revset = Revset::parse("::").expect("literal revset");
+                let title = log_title(Some(&revset), limit);
+                let scope = LogScope::Revset(revset);
+                self.load_log(title, LogQuery { scope, limit }, false);
             }
             TransientAction::LogRevset(limit) => self.prompt_log_revset(limit),
             _ => unreachable!("routed by invoke_transient"),
@@ -36,7 +40,7 @@ impl App {
             let Some(revset) = app.accept(Revset::parse(&text)) else {
                 return;
             };
-            let title = format!("Log {revset}");
+            let title = log_title(Some(&revset), limit);
             let query = LogQuery {
                 scope: LogScope::Revset(revset),
                 limit,

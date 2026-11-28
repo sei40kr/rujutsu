@@ -2,12 +2,13 @@
 //! kinds funnel through the same `Section` machinery in `section.rs`.
 //! Colors come exclusively from `Theme` so the scheme is configurable.
 
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
 
+use crate::jj::op::Revset;
 use crate::jj::types::{DiffArea, FileDiff, LogRow, OpLogRow, RevEntry, StatusSnapshot};
 use crate::jj::Outcome;
 use crate::theme::Theme;
@@ -21,7 +22,22 @@ fn group_heading(t: &Theme, text: String) -> Line<'static> {
     Line::from(Span::styled(text, heading_style().fg(t.section_heading)))
 }
 
-pub fn build_status(t: &Theme, s: &StatusSnapshot) -> Section {
+/// A log heading: "Log Graph", then the log arguments in parentheses when any
+/// are set.
+pub fn log_title(revset: Option<&Revset>, limit: Option<NonZeroUsize>) -> String {
+    let args: Vec<String> = revset
+        .map(|r| format!("--revision={r}"))
+        .into_iter()
+        .chain(limit.map(|n| format!("--limit={n}")))
+        .collect();
+    if args.is_empty() {
+        "Log Graph".to_string()
+    } else {
+        format!("Log Graph ({})", args.join(" "))
+    }
+}
+
+pub fn build_status(t: &Theme, s: &StatusSnapshot, log_revset: Option<&Revset>) -> Section {
     let mut root = Section::root();
     root.body = header_lines(t, s).into_iter().map(Rc::new).collect();
 
@@ -65,7 +81,7 @@ pub fn build_status(t: &Theme, s: &StatusSnapshot) -> Section {
             0,
             "group:log",
             SectionValue::Group(Group::Log),
-            group_heading(t, "Log".to_string()),
+            group_heading(t, log_title(log_revset, None)),
         );
         push_log_rows(t, &mut g, &s.log);
         root.children.push(g);
@@ -148,6 +164,13 @@ fn decoration_spans(t: &Theme, rev: &RevEntry) -> Vec<Span<'static>> {
         out.push(Span::styled(tag.to_string(), Style::new().fg(t.tag).bold()));
         out.push(Span::raw(" "));
     }
+    for wc in rev.working_copies.split_whitespace() {
+        out.push(Span::styled(
+            wc.to_string(),
+            Style::new().fg(t.working_copy),
+        ));
+        out.push(Span::raw(" "));
+    }
     if rev.has_conflict {
         out.push(Span::styled(
             "(conflict)".to_string(),
@@ -191,17 +214,9 @@ fn subject_span(t: &Theme, rev: &RevEntry) -> Span<'static> {
 
 /// Append log rows to `parent` as revision sections. Pure graph lines
 /// ("│", "├─╯", "~") become body lines of the preceding revision, so n/p
-/// stop only on revisions and the graph stays visually attached.
+/// stop only on revisions and the graph stays visually attached. A revision
+/// with a multi-line description starts folded to its subject.
 pub fn push_log_rows(t: &Theme, parent: &mut Section, rows: &[LogRow]) {
-    // Column widths for the author/date margin, in display columns.
-    let (author_col, date_col) = rows
-        .iter()
-        .filter_map(|r| match r {
-            LogRow::Rev(e) => Some((e.author.width(), log_date(e).width())),
-            LogRow::Graph(_) => None,
-        })
-        .fold((0, 0), |(a, d), (ea, ed)| (a.max(ea), d.max(ed)));
-
     let parent_id = parent.id;
     for row in rows {
         match row {
@@ -214,18 +229,50 @@ pub fn push_log_rows(t: &Theme, parent: &mut Section, rows: &[LogRow]) {
                     },
                     rev_log_line(t, e),
                 );
-                sec.margin = log_margin(t, &e.author, author_col, log_date(e), date_col);
+                sec.margin = Some(log_margin(t, e));
+                for (graph, text) in &e.body {
+                    sec.push_body(Line::from(vec![
+                        Span::styled(graph.clone(), Style::new().fg(t.graph).dim()),
+                        Span::raw(text.clone()),
+                    ]));
+                }
+                sec.folded_body = folded_graph(&e.graph, &e.body)
+                    .map(|g| Rc::new(Line::from(Span::styled(g, Style::new().fg(t.graph).dim()))))
+                    .collect();
+                sec.collapsed = !e.body.is_empty();
                 parent.children.push(sec);
             }
             LogRow::Graph(g) => {
                 let line = Line::from(Span::styled(g.clone(), Style::new().fg(t.graph).dim()));
                 match parent.children.last_mut() {
-                    Some(last) => last.push_body(line),
+                    Some(last) => {
+                        let line = Rc::new(line);
+                        last.folded_body.push(line.clone());
+                        last.body.push(line);
+                    }
                     None => parent.push_body(line),
                 }
             }
         }
     }
+}
+
+/// The graph prefixes of a folded description that still carry information:
+/// straight edges and repeats of the line above add nothing, while junctions
+/// and "~" terminations stay.
+fn folded_graph<'a>(
+    heading_graph: &'a str,
+    body: &'a [(String, String)],
+) -> impl Iterator<Item = String> + 'a {
+    let mut previous = heading_graph.trim_end();
+    body.iter().filter_map(move |(graph, _)| {
+        let geometry = graph.trim_end();
+        let straight =
+            !geometry.is_empty() && geometry.chars().all(|c| matches!(c, ' ' | '│' | '|'));
+        let keep = geometry != previous && !straight;
+        previous = geometry;
+        keep.then(|| geometry.to_string())
+    })
 }
 
 /// One log row: graph prefix, change id, decorations, subject.
@@ -254,54 +301,33 @@ fn rev_log_line(t: &Theme, e: &RevEntry) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The date to show in the margin. The root commit's committer timestamp is the
-/// Unix epoch, which jj renders as a meaningless "56 years ago" — suppress it.
+/// The log's right-margin block: commit id, author and date, space-separated,
+/// skipping the empty ones.
+fn log_margin(t: &Theme, e: &RevEntry) -> Line<'static> {
+    let mut spans = id_spans(
+        t,
+        e.commit_id.as_str(),
+        e.commit_id_prefix_len,
+        Style::new().fg(t.commit_id),
+    )
+    .to_vec();
+    for (text, color) in [(e.author.as_str(), t.log_author), (log_date(e), t.log_date)] {
+        if !text.is_empty() {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(text.to_string(), Style::new().fg(color)));
+        }
+    }
+    Line::from(spans)
+}
+
+/// The relative date without its " ago" suffix. The root commit's committer
+/// timestamp is the Unix epoch, which jj renders as a meaningless
+/// "56 years ago" — suppress it.
 fn log_date(e: &RevEntry) -> &str {
     if e.is_root {
         ""
     } else {
-        &e.date
-    }
-}
-
-/// The log's right-margin block: `author` (left-aligned in `author_col`, in the
-/// `log_author` role), two spaces, then `date` (right-aligned in `date_col`, in
-/// the `log_date` role). `None` when both are empty. Padding is by display
-/// width so the columns stay aligned with wide glyphs.
-fn log_margin(
-    t: &Theme,
-    author: &str,
-    author_col: usize,
-    date: &str,
-    date_col: usize,
-) -> Option<Line<'static>> {
-    if author.is_empty() && date.is_empty() {
-        return None;
-    }
-    Some(Line::from(vec![
-        Span::styled(pad_end(author, author_col), Style::new().fg(t.log_author)),
-        Span::raw("  "),
-        Span::styled(pad_start(date, date_col), Style::new().fg(t.log_date)),
-    ]))
-}
-
-/// Right-pad `s` with spaces to `cols` display columns (no-op if already wider).
-fn pad_end(s: &str, cols: usize) -> String {
-    let w = s.width();
-    if w >= cols {
-        s.to_string()
-    } else {
-        format!("{s}{}", " ".repeat(cols - w))
-    }
-}
-
-/// Left-pad `s` with spaces to `cols` display columns (no-op if already wider).
-fn pad_start(s: &str, cols: usize) -> String {
-    let w = s.width();
-    if w >= cols {
-        s.to_string()
-    } else {
-        format!("{}{s}", " ".repeat(cols - w))
+        e.date.strip_suffix(" ago").unwrap_or(&e.date)
     }
 }
 
@@ -533,6 +559,8 @@ mod tests {
             is_root: false,
             is_divergent: false,
             is_hidden: false,
+            working_copies: String::new(),
+            body: Vec::new(),
         }
     }
 
@@ -566,7 +594,50 @@ mod tests {
         // The graph line attaches to the preceding revision's body.
         assert_eq!(root.children[0].body[0].to_string(), "│");
         let margin = root.children[0].margin.as_ref().unwrap();
-        assert_eq!(margin.to_string(), "Ada  2 days ago");
+        assert_eq!(margin.to_string(), "abcd1234 Ada 2 days");
+    }
+
+    #[test]
+    fn log_row_shows_working_copies_and_description_body() {
+        let t = Theme::default();
+        let mut e = rev("abc", "first");
+        e.working_copies = "ws@".into();
+        e.body = vec![("│  ".into(), String::new()), ("│  ".into(), "more".into())];
+        let root = build_log(&t, "Log", &[LogRow::Rev(e)]);
+        let sec = &root.children[0];
+        assert!(sec.heading.to_string().ends_with("ws@ first"));
+        let body: Vec<String> = sec.body.iter().map(|l| l.to_string()).collect();
+        assert_eq!(body, ["│  ", "│  more"]);
+        assert!(sec.collapsed);
+    }
+
+    #[test]
+    fn folded_description_keeps_graph_junctions() {
+        let t = Theme::default();
+        let mut e = rev("abc", "first");
+        e.graph = "◆  ".into();
+        e.body = ["│  ", "~  ", "   ", "   "]
+            .iter()
+            .map(|g| (g.to_string(), "text".into()))
+            .collect();
+        let rows = [LogRow::Rev(e), LogRow::Graph("├─╯".into())];
+        let root = build_log(&t, "Log", &rows);
+        let folded: Vec<String> = root.children[0]
+            .folded_body
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        assert_eq!(folded, ["~", "", "├─╯"]);
+    }
+
+    #[test]
+    fn log_title_lists_set_arguments() {
+        let r = Revset::parse("::").unwrap();
+        assert_eq!(log_title(None, None), "Log Graph");
+        assert_eq!(
+            log_title(Some(&r), NonZeroUsize::new(5)),
+            "Log Graph (--revision=:: --limit=5)"
+        );
     }
 
     #[test]
@@ -606,7 +677,8 @@ mod tests {
         assert!(!text.contains("(empty)"));
         assert!(!text.contains("(no description set)"));
         // The root's bogus committer timestamp must not leak into the margin.
-        assert!(root.children[0].margin.is_none());
+        let margin = root.children[0].margin.as_ref().unwrap();
+        assert_eq!(margin.to_string(), "abcd1234");
     }
 
     #[test]
@@ -619,7 +691,7 @@ mod tests {
             parents: vec![rev("twm", "first")],
             ..StatusSnapshot::default()
         };
-        let root = build_status(&t, &snapshot);
+        let root = build_status(&t, &snapshot, None);
         assert!(root.body[0].to_string().starts_with("Working copy :"));
         assert!(root.body[1].to_string().starts_with("Parent       :"));
     }
@@ -634,7 +706,7 @@ mod tests {
             log: vec![LogRow::Rev(rev("abc", "first"))],
             ..StatusSnapshot::default()
         };
-        let root = build_status(&t, &snapshot);
+        let root = build_status(&t, &snapshot, None);
         let headings: Vec<String> = root
             .children
             .iter()
@@ -642,7 +714,7 @@ mod tests {
             .collect();
         assert_eq!(
             headings,
-            vec!["Conflicts (1)", "Working copy changes (1)", "Log"]
+            vec!["Conflicts (1)", "Working copy changes (1)", "Log Graph"]
         );
     }
 

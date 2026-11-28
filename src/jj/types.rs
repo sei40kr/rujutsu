@@ -91,11 +91,16 @@ pub struct RevEntry {
     pub is_root: bool,
     pub is_divergent: bool,
     pub is_hidden: bool,
+    /// Space-separated `<workspace>@` names, possibly empty.
+    pub working_copies: String,
+    /// Description lines after the first, each with its graph prefix.
+    pub body: Vec<(String, String)>,
 }
 
 /// One line of `jj log` graph output: either a revision row or a pure
 /// graph line ("│", "├─╯", "~" for elided revisions).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)] // nearly every row is a `Rev`; boxing saves nothing
 pub enum LogRow {
     Rev(RevEntry),
     Graph(String),

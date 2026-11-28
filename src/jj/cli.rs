@@ -21,9 +21,12 @@ use super::{parse, Jj, JjError, Outcome};
 /// Template for one log/evolog row. Starts each record with NUL so the
 /// parser can split the graph prefix from the fields, and NUL-separates the
 /// fields (descriptions cannot contain NUL). The flag field packs booleans as
-/// single letters; the last two fields are the lengths of the ids' unique
-/// prefixes, which jj colors apart from the rest. Graph mode adds line breaks
-/// itself; the `--no-graph` variant appends its own.
+/// single letters; the next two fields are the lengths of the ids' unique
+/// prefixes, which jj colors apart from the rest; the last field names the
+/// workspaces whose working copy the revision is. The description's remaining lines follow,
+/// each on its own line after `parse::BODY_MARK`, so jj's graph prefixes them
+/// like any continuation line. Graph mode adds line breaks itself; the
+/// `--no-graph` variant appends its own.
 pub const LOG_TEMPLATE: &str = concat!(
     "concat(\"\\0\", change_id.shortest(8), \"\\0\", commit_id.shortest(8), \"\\0\", ",
     "bookmarks.join(\" \"), \"\\0\", tags.join(\" \"), \"\\0\", ",
@@ -32,7 +35,9 @@ pub const LOG_TEMPLATE: &str = concat!(
     "if(current_working_copy, \"@\", \"\"), if(conflict, \"C\", \"\"), ",
     "if(empty, \"E\", \"\"), if(immutable, \"I\", \"\"), if(root, \"R\", \"\"), ",
     "if(divergent, \"D\", \"\"), if(hidden, \"H\", \"\"), \"\\0\", ",
-    "change_id.shortest(8).prefix().len(), \"\\0\", commit_id.shortest(8).prefix().len())",
+    "change_id.shortest(8).prefix().len(), \"\\0\", commit_id.shortest(8).prefix().len(), \"\\0\", ",
+    "working_copies, ",
+    "description.lines().skip(1).map(|l| \"\\n\\x1e\" ++ l).join(\"\"))",
 );
 
 /// `LOG_TEMPLATE` with an explicit newline, for `--no-graph` reads.

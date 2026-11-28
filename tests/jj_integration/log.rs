@@ -79,3 +79,21 @@ fn evolution_scope_parses_through_the_log_parser() {
         .unwrap();
     assert!(revs(&rows).iter().any(|e| e.is_working_copy));
 }
+
+#[test]
+fn description_body_follows_its_revision() {
+    let repo = Repo::init().describe("subject\n\nbody line");
+
+    let rows = repo
+        .cli()
+        .log(&LogQuery {
+            scope: LogScope::Revset(rev("@")),
+            limit: None,
+        })
+        .unwrap();
+
+    let revs = revs(&rows);
+    assert_eq!(revs[0].subject, "subject");
+    let body: Vec<&str> = revs[0].body.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(body, ["", "body line"]);
+}

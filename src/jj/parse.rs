@@ -3,20 +3,34 @@
 //!
 //! Log and op-log rows are produced by templates that start each record with
 //! a NUL byte (see `client`), so a line containing NUL is a data row — the
-//! text before the first NUL is the graph prefix — and a line without NUL is
-//! a pure graph line ("│", "├─╯", "~").
+//! text before the first NUL is the graph prefix — a line with `BODY_MARK`
+//! continues the preceding revision's description, and any other line is a
+//! pure graph line ("│", "├─╯", "~").
 
 use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath};
 use super::types::{FileDiff, Hunk, LogRow, OpEntry, OpLogRow, RevEntry};
 
+/// Starts a description continuation line in `LOG_TEMPLATE` output; the text
+/// before it is the graph prefix.
+pub const BODY_MARK: char = '\x1e';
+
 /// Parse the output of `jj log`/`jj evolog` run with `LOG_TEMPLATE`.
 pub fn parse_log_rows(text: &str) -> Vec<LogRow> {
-    text.lines()
-        .map(|line| match parse_rev_line(line) {
-            Some(rev) => LogRow::Rev(rev),
-            None => LogRow::Graph(line.to_string()),
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        if let Some(rev) = parse_rev_line(line) {
+            rows.push(LogRow::Rev(rev));
+            continue;
+        }
+        if let (Some((graph, body)), Some(LogRow::Rev(rev))) =
+            (line.split_once(BODY_MARK), rows.last_mut())
+        {
+            rev.body.push((graph.to_string(), body.to_string()));
+            continue;
+        }
+        rows.push(LogRow::Graph(line.to_string()));
+    }
+    rows
 }
 
 /// Like `parse_log_rows` but keeps only the revisions (for `--no-graph`
@@ -50,6 +64,7 @@ fn parse_rev_line(line: &str) -> Option<RevEntry> {
         .next()
         .and_then(|n| n.parse().ok())
         .unwrap_or(commit_id.as_str().len());
+    let working_copies = f.next().unwrap_or("").to_string();
     Some(RevEntry {
         graph: graph.to_string(),
         change_id,
@@ -68,6 +83,8 @@ fn parse_rev_line(line: &str) -> Option<RevEntry> {
         is_root: flags.contains('R'),
         is_divergent: flags.contains('D'),
         is_hidden: flags.contains('H'),
+        working_copies,
+        body: Vec::new(),
     })
 }
 
@@ -238,7 +255,9 @@ mod tests {
     #[test]
     fn log_rows_split_graph_and_fields() {
         let raw = "@\u{0}sym\u{0}4c39\u{0}\u{0}\u{0}wip\u{0}Ada\u{0}1 hour ago\u{0}@\u{0}1\u{0}2\n\
-                   │ ○  \u{0}abc\u{0}1111\u{0}main\u{0}v1\u{0}first\u{0}Ada\u{0}2 days ago\u{0}\n\
+                   │ ○  \u{0}abc\u{0}1111\u{0}main\u{0}v1\u{0}first\u{0}Ada\u{0}2 days ago\u{0}\u{0}1\u{0}1\u{0}ws@\n\
+                   │ │  \u{1e}\n\
+                   │ │  \u{1e}body\n\
                    ├─╯\n\
                    ◆  \u{0}zzz\u{0}0000\u{0}\u{0}\u{0}\u{0}\u{0}56 years ago\u{0}EIR\n";
         let rows = parse_log_rows(raw);
@@ -257,6 +276,14 @@ mod tests {
         assert_eq!(main.graph, "│ ○  ");
         assert_eq!(main.bookmarks, vec![BookmarkRef::parse("main").unwrap()]);
         assert_eq!(main.tags, "v1");
+        assert_eq!(main.working_copies, "ws@");
+        assert_eq!(
+            main.body,
+            vec![
+                ("│ │  ".to_string(), String::new()),
+                ("│ │  ".to_string(), "body".to_string()),
+            ]
+        );
         assert_eq!(rows[2], LogRow::Graph("├─╯".to_string()));
         let LogRow::Rev(root) = &rows[3] else {
             panic!("expected rev")
