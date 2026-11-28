@@ -247,6 +247,36 @@ pub struct Describe {
     pub author: Author,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Signature(String);
+display_inner!(Signature);
+
+impl Signature {
+    pub fn parse(s: &str) -> Result<Self, Invalid> {
+        let s = non_blank("author", s)?;
+        if !(s.ends_with('>') && s.contains(" <")) {
+            return Err(Invalid("author must be written Name <email>".into()));
+        }
+        Ok(Self(s))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MetaeditOptions {
+    pub author: Option<Signature>,
+    pub update_author: bool,
+    pub update_author_timestamp: bool,
+    pub update_change_id: bool,
+    /// Rewrite even when nothing else changes, refreshing the committer.
+    pub force_rewrite: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Metaedit {
+    pub revisions: Revset,
+    pub options: MetaeditOptions,
+}
+
 /// Describe the working copy and start a new change on top of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
@@ -521,6 +551,14 @@ mod tests {
         assert!(Revset::parse("  ").is_err());
         assert_eq!(Revset::parse(" @- ").unwrap().as_str(), "@-");
         assert_eq!(Revset::working_copy().parents().as_str(), "@-");
+    }
+
+    #[test]
+    fn signature_needs_name_and_email() {
+        assert!(Signature::parse("Foo Bar <foo@bar.com>").is_ok());
+        assert!(Signature::parse("  ").is_err());
+        assert!(Signature::parse("foo@bar.com").is_err());
+        assert!(Signature::parse("Foo <foo").is_err());
     }
 
     #[test]

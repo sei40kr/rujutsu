@@ -11,6 +11,7 @@
 mod bookmark;
 mod diff;
 mod log;
+mod metaedit;
 mod rebase;
 mod remote;
 mod restore;
@@ -42,6 +43,7 @@ impl App {
             Restore(..) | RestoreChangesIn(..) => self.restore_action(action),
             Diff(choices) => self.diff_action(choices),
             Revert(choices) => self.revert_action(choices),
+            Metaedit(choices) => self.metaedit_action(choices),
         }
     }
 }

@@ -336,7 +336,7 @@ mod tests {
     use crate::jj::op::{Checkout, NewChange, Placement, Squash, SquashOptions, SquashSource};
     use crate::ui::transient::TransientAction;
 
-    fn app() -> (App, Arc<FakeJj>, crossbeam_channel::Receiver<AppEvent>) {
+    pub(super) fn app() -> (App, Arc<FakeJj>, crossbeam_channel::Receiver<AppEvent>) {
         let fake = FakeJj::new();
         let (tx, rx) = crossbeam_channel::unbounded();
         let app = App::new(
@@ -351,10 +351,20 @@ mod tests {
 
     /// Wait for the worker thread spawned by `run_bg` and feed its result
     /// back, as the main loop would.
-    fn settle(app: &mut App, rx: &crossbeam_channel::Receiver<AppEvent>) {
+    pub(super) fn settle(app: &mut App, rx: &crossbeam_channel::Receiver<AppEvent>) {
         let ev = rx.recv().unwrap();
         assert!(matches!(ev, AppEvent::JjDone { .. }));
         app.update(ev);
+    }
+
+    /// Open a pane whose only line carries `value`, with the cursor on it.
+    pub(super) fn point_at(app: &mut App, value: crate::ui::section::SectionValue) {
+        use crate::ui::section::Section;
+        let mut root = Section::root();
+        let line = ratatui::text::Line::raw("point");
+        root.children.push(Section::new(0, "point", value, line));
+        app.panes
+            .push(Pane::new(PaneKind::Log, "point".into(), root));
     }
 
     #[test]

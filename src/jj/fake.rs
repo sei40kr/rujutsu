@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::op::{
-    BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, NewChange,
-    OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage,
+    BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, Metaedit,
+    NewChange, OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{Jj, JjError, Outcome};
@@ -20,6 +20,7 @@ pub enum Call {
     NewChange(NewChange),
     Squash(Squash, Option<SquashMessage>),
     Rebase(Rebase),
+    Metaedit(Metaedit),
     Revert(Revert),
     Bookmark(BookmarkOp),
     Push(Push),
@@ -99,6 +100,9 @@ impl Jj for FakeJj {
     }
     fn rebase(&self, op: &Rebase) -> Result<Outcome, JjError> {
         self.record(Call::Rebase(op.clone()))
+    }
+    fn metaedit(&self, op: &Metaedit) -> Result<Outcome, JjError> {
+        self.record(Call::Metaedit(op.clone()))
     }
     fn revert(&self, op: &Revert) -> Result<Outcome, JjError> {
         self.record(Call::Revert(op.clone()))

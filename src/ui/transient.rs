@@ -14,8 +14,8 @@ use ratatui::text::{Line, Span};
 use crate::command::Menu;
 use crate::jj::op::{
     Author, Checkout, Deletions, DiffFormat, DiffTool, EmptiedCommits, EmptiedSource, Fetch,
-    Fileset, Invalid, Placement, PushOptions, RebaseKind, RestoreDescendants, Revset, RunMode,
-    SquashDescription, SquashOptions, Whitespace,
+    Fileset, Invalid, MetaeditOptions, Placement, PushOptions, RebaseKind, RestoreDescendants,
+    Revset, RunMode, Signature, SquashDescription, SquashOptions, Whitespace,
 };
 use crate::keymap::KeyPress;
 use crate::theme::Theme;
@@ -54,6 +54,7 @@ pub enum TransientAction {
     RestoreChangesIn(RestoreChoices),
     Diff(DiffChoices),
     Revert(RevertChoices),
+    Metaedit(MetaeditChoices),
 }
 
 pub enum Item<S: 'static> {
@@ -788,6 +789,83 @@ pub static REVERT: MenuDef<RevertChoices> = MenuDef {
     ],
 };
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MetaeditChoices {
+    pub revisions: Option<Revset>,
+    pub options: MetaeditOptions,
+}
+
+pub static METAEDIT: MenuDef<MetaeditChoices> = MenuDef {
+    title: "Metaedit",
+    groups: &[
+        Group {
+            title: "Arguments",
+            items: &[
+                Item::Arg {
+                    key: "-r",
+                    label: "--revisions",
+                    desc: "Revisions to edit (default: revision at point)",
+                    set: |c, t| {
+                        c.revisions = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.revisions.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Arg {
+                    key: "-a",
+                    label: "--author",
+                    desc: "Set the author (Name <email>)",
+                    set: |c, t| {
+                        c.options.author = optional(t, Signature::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.options.author.as_ref().map(ToString::to_string),
+                    revision: false,
+                },
+                Item::Switch {
+                    key: "-u",
+                    label: "--update-author",
+                    desc: "Reset the author to yourself",
+                    toggle: |c| c.options.update_author = !c.options.update_author,
+                    is_on: |c| c.options.update_author,
+                },
+                Item::Switch {
+                    key: "-t",
+                    label: "--update-author-timestamp",
+                    desc: "Set the author date to now",
+                    toggle: |c| {
+                        c.options.update_author_timestamp = !c.options.update_author_timestamp
+                    },
+                    is_on: |c| c.options.update_author_timestamp,
+                },
+                Item::Switch {
+                    key: "-c",
+                    label: "--update-change-id",
+                    desc: "Generate a new change id",
+                    toggle: |c| c.options.update_change_id = !c.options.update_change_id,
+                    is_on: |c| c.options.update_change_id,
+                },
+                Item::Switch {
+                    key: "-f",
+                    label: "--force-rewrite",
+                    desc: "Rewrite anyway, refreshing the committer",
+                    toggle: |c| c.options.force_rewrite = !c.options.force_rewrite,
+                    is_on: |c| c.options.force_rewrite,
+                },
+            ],
+        },
+        Group {
+            title: "Actions",
+            items: &[Item::Action {
+                key: "m",
+                desc: "Edit metadata",
+                build: |c| TransientAction::Metaedit(c.clone()),
+            }],
+        },
+    ],
+};
+
 /// Open a `Command::Transient(menu)`. A new menu adds one arm here and
 /// nothing in `App::dispatch`.
 pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
@@ -804,6 +882,7 @@ pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
         Menu::Restore => Box::new(TransientState::new(&RESTORE)),
         Menu::Diff => Box::new(TransientState::new(&DIFF)),
         Menu::Revert => Box::new(TransientState::new(&REVERT)),
+        Menu::Metaedit => Box::new(TransientState::new(&METAEDIT)),
     }
 }
 

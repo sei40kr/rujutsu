@@ -18,6 +18,7 @@ mod duplicate;
 mod edit;
 mod fetch;
 mod log;
+mod metaedit;
 mod new;
 mod op;
 mod push;

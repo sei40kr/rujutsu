@@ -353,6 +353,7 @@ pub fn default_keymaps() -> Keymaps {
         ("R", Transient(Menu::Restore)),
         ("d", Transient(Menu::Diff)),
         ("V", Transient(Menu::Revert)),
+        ("m", Transient(Menu::Metaedit)),
         ("?", Help),
         ("O", OpLog),
         ("$", ProcessLog),

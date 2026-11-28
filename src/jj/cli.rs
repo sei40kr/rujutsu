@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use super::op::{
     Author, BookmarkOp, Checkout, Commit, Deletions, Describe, DiffFormat, DiffQuery, DiffRange,
-    DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, NewChange,
-    OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore, RestoreDescendants,
-    RestoreSource, Revert, RevertDestination, Revset, RunMode, Squash, SquashMessage, SquashSource,
-    Whitespace,
+    DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, Metaedit,
+    NewChange, OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore,
+    RestoreDescendants, RestoreSource, Revert, RevertDestination, Revset, RunMode, Squash,
+    SquashMessage, SquashSource, Whitespace,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -442,6 +442,25 @@ impl Jj for JjCli {
         let mut a = vec!["rebase", kind, op.rev.as_str(), "-d", op.onto.as_str()];
         if op.emptied == EmptiedCommits::Skip {
             a.push("--skip-emptied");
+        }
+        self.run(&a)
+    }
+
+    fn metaedit(&self, op: &Metaedit) -> Result<Outcome, JjError> {
+        let o = &op.options;
+        let mut a = vec!["metaedit", op.revisions.as_str()];
+        if let Some(s) = &o.author {
+            a.extend(["--author", s.as_str()]);
+        }
+        for (on, flag) in [
+            (o.update_author, "--update-author"),
+            (o.update_author_timestamp, "--update-author-timestamp"),
+            (o.update_change_id, "--update-change-id"),
+            (o.force_rewrite, "--force-rewrite"),
+        ] {
+            if on {
+                a.push(flag);
+            }
         }
         self.run(&a)
     }
