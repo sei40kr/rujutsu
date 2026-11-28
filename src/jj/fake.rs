@@ -18,7 +18,8 @@ pub enum Call {
     Describe(Describe, Option<Message>),
     Commit(Commit, Option<Message>),
     NewChange(NewChange),
-    Squash(Squash, Option<SquashMessage>),
+    Squash(Squash, SquashMessage),
+    SquashInEditor(Squash, Option<SquashMessage>),
     Rebase(Rebase),
     Metaedit(Metaedit),
     Revert(Revert),
@@ -97,7 +98,7 @@ impl Jj for FakeJj {
         self.record(Call::NewChange(op.clone()))
     }
     fn squash(&self, op: &Squash, msg: &SquashMessage) -> Result<Outcome, JjError> {
-        self.record(Call::Squash(op.clone(), Some(msg.clone())))
+        self.record(Call::Squash(op.clone(), msg.clone()))
     }
     fn rebase(&self, op: &Rebase) -> Result<Outcome, JjError> {
         self.record(Call::Rebase(op.clone()))
@@ -150,8 +151,12 @@ impl Jj for FakeJj {
     fn commit_in_editor(&self, op: &Commit) -> Result<Outcome, JjError> {
         self.record(Call::Commit(op.clone(), None))
     }
-    fn squash_in_editor(&self, op: &Squash) -> Result<Outcome, JjError> {
-        self.record(Call::Squash(op.clone(), None))
+    fn squash_in_editor(
+        &self,
+        op: &Squash,
+        msg: Option<&SquashMessage>,
+    ) -> Result<Outcome, JjError> {
+        self.record(Call::SquashInEditor(op.clone(), msg.cloned()))
     }
     fn split_in_editor(&self, rev: &Revset) -> Result<Outcome, JjError> {
         self.record(Call::Split(rev.clone()))

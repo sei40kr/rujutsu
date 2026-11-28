@@ -333,8 +333,11 @@ impl App {
 mod tests {
     use super::*;
     use crate::jj::fake::{Call, FakeJj};
-    use crate::jj::op::{Checkout, NewChange, Placement, Squash, SquashOptions, SquashSource};
-    use crate::ui::transient::TransientAction;
+    use crate::jj::op::{
+        Checkout, EmptiedSource, HunkSelection, NewChange, Placement, Squash, SquashDescription,
+        SquashMessage, SquashOptions, SquashSource,
+    };
+    use crate::ui::transient::{SquashChoices, TransientAction};
 
     pub(super) fn app() -> (App, Arc<FakeJj>, crossbeam_channel::Receiver<AppEvent>) {
         let fake = FakeJj::new();
@@ -394,7 +397,7 @@ mod tests {
 
     #[test]
     fn revert_defaults_to_the_revision_at_point_onto_the_working_copy() {
-        use crate::jj::op::{Revert, RevertDestination};
+        use crate::jj::op::{Destination, Revert};
         let (mut app, fake, rx) = app();
         app.invoke_transient(TransientAction::Revert(Default::default()));
         settle(&mut app, &rx);
@@ -402,25 +405,25 @@ mod tests {
             fake.calls(),
             vec![Call::Revert(Revert {
                 revisions: Revset::working_copy(),
-                destination: RevertDestination::Onto(Revset::working_copy()),
+                destination: Destination::Onto(Revset::working_copy()),
             })]
         );
     }
 
     #[test]
     fn revert_maps_the_picked_destination() {
-        use crate::jj::op::{Revert, RevertDestination};
-        use crate::ui::transient::RevertChoices;
+        use crate::jj::op::{Destination, Revert};
+        use crate::ui::transient::{DestinationChoices, RevertChoices};
         let r = |s| Revset::parse(s).unwrap();
         let cases = [
-            (Some("a"), None, None, RevertDestination::Onto(r("a"))),
-            (None, Some("a"), None, RevertDestination::After(r("a"))),
-            (None, None, Some("b"), RevertDestination::Before(r("b"))),
+            (Some("a"), None, None, Destination::Onto(r("a"))),
+            (None, Some("a"), None, Destination::After(r("a"))),
+            (None, None, Some("b"), Destination::Before(r("b"))),
             (
                 None,
                 Some("a"),
                 Some("b"),
-                RevertDestination::Between {
+                Destination::Between {
                     after: r("a"),
                     before: r("b"),
                 },
@@ -430,9 +433,11 @@ mod tests {
             let (mut app, fake, rx) = app();
             app.invoke_transient(TransientAction::Revert(RevertChoices {
                 revisions: Some(r("main")),
-                onto: onto.map(r),
-                after: after.map(r),
-                before: before.map(r),
+                destination: DestinationChoices {
+                    onto: onto.map(r),
+                    after: after.map(r),
+                    before: before.map(r),
+                },
             }));
             settle(&mut app, &rx);
             assert_eq!(
@@ -457,7 +462,7 @@ mod tests {
 
     #[test]
     fn revision_arg_prompts_with_the_revision_picker() {
-        use crate::jj::op::{Revert, RevertDestination};
+        use crate::jj::op::{Destination, Revert};
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let (mut app, fake, rx) = app();
         press(&mut app, "V-o");
@@ -472,7 +477,7 @@ mod tests {
             fake.calls(),
             vec![Call::Revert(Revert {
                 revisions: Revset::working_copy(),
-                destination: RevertDestination::Onto(Revset::working_copy().parents()),
+                destination: Destination::Onto(Revset::working_copy().parents()),
             })]
         );
     }
@@ -588,22 +593,110 @@ mod tests {
     #[test]
     fn squash_goes_through_the_editor_with_its_options() {
         let (mut app, fake, _rx) = app();
-        let options = SquashOptions {
-            emptied: crate::jj::op::EmptiedSource::Keep,
-            ..SquashOptions::default()
+        let choices = SquashChoices {
+            options: SquashOptions {
+                emptied: EmptiedSource::Keep,
+                ..SquashOptions::default()
+            },
+            ..SquashChoices::default()
         };
-        app.invoke_transient(TransientAction::Squash(options.clone()));
+        app.invoke_transient(TransientAction::Squash(choices));
         let req = app.take_editor_request().expect("editor handoff");
         (req.run)(&*fake).unwrap();
         assert_eq!(
             fake.calls(),
-            vec![Call::Squash(
+            vec![Call::SquashInEditor(
                 Squash {
                     source: SquashSource::Revision(Revset::working_copy()),
-                    emptied: options.emptied,
+                    fileset: None,
+                    hunks: HunkSelection::All,
+                    emptied: EmptiedSource::Keep,
                 },
                 None,
             )]
+        );
+    }
+
+    #[test]
+    fn squash_from_defaults_into_its_parent() {
+        let (mut app, fake, rx) = app();
+        let main = Revset::parse("main").unwrap();
+        let choices = SquashChoices {
+            from: Some(main.clone()),
+            options: SquashOptions {
+                description: SquashDescription::UseDestination,
+                ..SquashOptions::default()
+            },
+            ..SquashChoices::default()
+        };
+        app.invoke_transient(TransientAction::Squash(choices));
+        settle(&mut app, &rx);
+        assert_eq!(
+            fake.calls(),
+            vec![Call::Squash(
+                Squash {
+                    source: SquashSource::Between {
+                        into: Some(main.parents()),
+                        from: Some(main),
+                    },
+                    fileset: None,
+                    hunks: HunkSelection::All,
+                    emptied: EmptiedSource::Abandon,
+                },
+                SquashMessage::UseDestination,
+            )]
+        );
+    }
+
+    #[test]
+    fn interactive_squash_keeping_the_message_still_hands_over_the_terminal() {
+        let (mut app, fake, _rx) = app();
+        let choices = SquashChoices {
+            interactive: true,
+            options: SquashOptions {
+                description: SquashDescription::UseDestination,
+                ..SquashOptions::default()
+            },
+            ..SquashChoices::default()
+        };
+        app.invoke_transient(TransientAction::SquashInto(choices));
+        let req = app.take_editor_request().expect("editor handoff");
+        (req.run)(&*fake).unwrap();
+        assert_eq!(
+            fake.calls(),
+            vec![Call::SquashInEditor(
+                Squash {
+                    source: SquashSource::Between {
+                        from: None,
+                        into: Some(Revset::working_copy()),
+                    },
+                    fileset: None,
+                    hunks: HunkSelection::Interactive,
+                    emptied: EmptiedSource::Abandon,
+                },
+                Some(SquashMessage::UseDestination),
+            )]
+        );
+    }
+
+    #[test]
+    fn squash_refuses_into_with_a_new_revision_destination() {
+        use crate::ui::transient::DestinationChoices;
+        let (mut app, fake, _rx) = app();
+        let choices = SquashChoices {
+            into: Some(Revset::parse("main").unwrap()),
+            destination: DestinationChoices {
+                onto: Some(Revset::parse("main").unwrap()),
+                ..DestinationChoices::default()
+            },
+            ..SquashChoices::default()
+        };
+        app.invoke_transient(TransientAction::Squash(choices));
+        assert!(app.take_editor_request().is_none());
+        assert!(fake.calls().is_empty());
+        assert_eq!(
+            app.message.as_deref(),
+            Some("--into cannot be combined with --onto/-A/-B")
         );
     }
 }

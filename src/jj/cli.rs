@@ -9,11 +9,11 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use super::op::{
-    Author, BookmarkOp, Checkout, Commit, Deletions, Describe, DiffFormat, DiffQuery, DiffRange,
-    DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, Metaedit,
-    NewChange, OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore,
-    RestoreDescendants, RestoreSource, Revert, RevertDestination, Revset, RunMode, Squash,
-    SquashMessage, SquashSource, TagOp, Whitespace,
+    Author, BookmarkOp, Checkout, Commit, Deletions, Describe, Destination, DiffFormat, DiffQuery,
+    DiffRange, DiffTool, EmptiedCommits, EmptiedSource, Fetch, HunkSelection, LogQuery, LogScope,
+    Message, Metaedit, NewChange, OperationId, Placement, Push, PushScope, Rebase, RebaseKind,
+    Restore, RestoreDescendants, RestoreSource, Revert, Revset, RunMode, Squash, SquashMessage,
+    SquashSource, TagOp, Whitespace,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -218,11 +218,44 @@ fn squash_args<'a>(op: &'a Squash, msg: Option<&'a SquashMessage>) -> Vec<&'a st
     }
     match &op.source {
         SquashSource::Revision(r) => a.extend(["-r", r.as_str()]),
-        SquashSource::WorkingCopyInto(r) => a.extend(["--into", r.as_str()]),
-        // Paths are positional and must come last.
-        SquashSource::WorkingCopyPath(p) => a.extend(["--", p.as_str()]),
+        SquashSource::Between { from, into } => {
+            if let Some(r) = from {
+                a.extend(["--from", r.as_str()]);
+            }
+            if let Some(r) = into {
+                a.extend(["--into", r.as_str()]);
+            }
+        }
+        SquashSource::IntoNew { from, at } => {
+            a.extend(["--from", from.as_str()]);
+            destination_args(&mut a, at);
+        }
+    }
+    hunk_args(&mut a, &op.hunks);
+    // Filesets are positional and must come last.
+    if let Some(f) = &op.fileset {
+        a.extend(["--", f.as_str()]);
     }
     a
+}
+
+fn destination_args<'a>(a: &mut Vec<&'a str>, d: &'a Destination) {
+    match d {
+        Destination::Onto(r) => a.extend(["-o", r.as_str()]),
+        Destination::After(r) => a.extend(["-A", r.as_str()]),
+        Destination::Before(r) => a.extend(["-B", r.as_str()]),
+        Destination::Between { after, before } => {
+            a.extend(["-A", after.as_str(), "-B", before.as_str()])
+        }
+    }
+}
+
+fn hunk_args<'a>(a: &mut Vec<&'a str>, h: &'a HunkSelection) {
+    match h {
+        HunkSelection::All => {}
+        HunkSelection::Interactive => a.push("--interactive"),
+        HunkSelection::Tool(t) => a.extend(["--tool", t.as_str()]),
+    }
 }
 
 /// `extra` goes before the positional paths, which must come last.
@@ -470,14 +503,7 @@ impl Jj for JjCli {
 
     fn revert(&self, op: &Revert) -> Result<Outcome, JjError> {
         let mut a = vec!["revert", "-r", op.revisions.as_str()];
-        match &op.destination {
-            RevertDestination::Onto(r) => a.extend(["-o", r.as_str()]),
-            RevertDestination::After(r) => a.extend(["-A", r.as_str()]),
-            RevertDestination::Before(r) => a.extend(["-B", r.as_str()]),
-            RevertDestination::Between { after, before } => {
-                a.extend(["-A", after.as_str(), "-B", before.as_str()])
-            }
-        }
+        destination_args(&mut a, &op.destination);
         self.run(&a)
     }
 
@@ -586,8 +612,12 @@ impl Jj for JjCli {
         self.then_reset_author(op.author, &wc, || self.run_fg(&commit_args(None)))
     }
 
-    fn squash_in_editor(&self, op: &Squash) -> Result<Outcome, JjError> {
-        self.run_fg(&squash_args(op, None))
+    fn squash_in_editor(
+        &self,
+        op: &Squash,
+        msg: Option<&SquashMessage>,
+    ) -> Result<Outcome, JjError> {
+        self.run_fg(&squash_args(op, msg))
     }
 
     fn split_in_editor(&self, rev: &Revset) -> Result<Outcome, JjError> {
@@ -636,4 +666,33 @@ fn display_cmd(args: &[&str]) -> String {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jj::op::{DiffTool, EmptiedSource, HunkSelection, Squash, SquashSource};
+
+    fn squash(hunks: HunkSelection) -> Squash {
+        Squash {
+            source: SquashSource::Revision(Revset::working_copy()),
+            fileset: None,
+            hunks,
+            emptied: EmptiedSource::Abandon,
+        }
+    }
+
+    #[test]
+    fn interactive_squash_passes_interactive() {
+        let op = squash(HunkSelection::Interactive);
+        assert!(squash_args(&op, None).contains(&"--interactive"));
+    }
+
+    #[test]
+    fn a_diff_tool_squash_passes_the_tool() {
+        let op = squash(HunkSelection::Tool(DiffTool::parse("meld").unwrap()));
+        let a = squash_args(&op, None);
+        assert!(a.windows(2).any(|w| w == ["--tool", "meld"]));
+        assert!(!a.contains(&"--interactive"));
+    }
 }

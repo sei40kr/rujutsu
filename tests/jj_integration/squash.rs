@@ -1,4 +1,6 @@
-use rujutsu::jj::op::{EmptiedSource, RepoPath, Squash, SquashMessage, SquashSource};
+use rujutsu::jj::op::{
+    Destination, EmptiedSource, Fileset, HunkSelection, Squash, SquashMessage, SquashSource,
+};
 use rujutsu::jj::Jj;
 
 use crate::common::{msg, rev, Repo};
@@ -12,6 +14,15 @@ fn stacked(repo: Repo) -> Repo {
         .file("b.txt", "new\n")
 }
 
+fn op(source: SquashSource) -> Squash {
+    Squash {
+        source,
+        fileset: None,
+        hunks: HunkSelection::All,
+        emptied: EmptiedSource::Abandon,
+    }
+}
+
 fn squash(repo: &Repo, op: Squash, m: SquashMessage) {
     let out = repo.cli().squash(&op, &m).unwrap();
     assert!(out.ok(), "{}", out.output);
@@ -19,15 +30,11 @@ fn squash(repo: &Repo, op: Squash, m: SquashMessage) {
 
 #[test]
 fn revision_folds_into_its_parent() {
-    let repo = Repo::init();
-    let repo = stacked(repo);
+    let repo = stacked(Repo::init());
 
     squash(
         &repo,
-        Squash {
-            source: SquashSource::Revision(rev("@")),
-            emptied: EmptiedSource::Abandon,
-        },
+        op(SquashSource::Revision(rev("@"))),
         SquashMessage::Given(msg("merged")),
     );
 
@@ -38,15 +45,14 @@ fn revision_folds_into_its_parent() {
 }
 
 #[test]
-fn working_copy_path_moves_just_that_file() {
-    let repo = Repo::init();
-    let repo = stacked(repo);
+fn fileset_moves_just_those_paths() {
+    let repo = stacked(Repo::init());
 
     squash(
         &repo,
         Squash {
-            source: SquashSource::WorkingCopyPath(RepoPath::parse("b.txt").unwrap()),
-            emptied: EmptiedSource::Abandon,
+            fileset: Some(Fileset::parse("b.txt").unwrap()),
+            ..op(SquashSource::Revision(rev("@")))
         },
         SquashMessage::Given(msg("a with b")),
     );
@@ -57,33 +63,53 @@ fn working_copy_path_moves_just_that_file() {
 }
 
 #[test]
-fn working_copy_into_targets_the_given_revision() {
-    let repo = Repo::init();
-    let repo = stacked(repo);
+fn between_moves_from_one_revision_into_another() {
+    let repo = stacked(Repo::init()).new_change("c").file("c.txt", "c\n");
+
+    squash(
+        &repo,
+        op(SquashSource::Between {
+            from: Some(rev("@")),
+            into: Some(rev("@--")),
+        }),
+        SquashMessage::UseDestination,
+    );
+
+    // The emptied `c` is abandoned, so `@` is a new change on `b`.
+    assert_eq!(repo.show("@--", "description.first_line()"), "a");
+    assert_eq!(repo.changed_paths("@--"), ["a.txt", "c.txt"]);
+}
+
+#[test]
+fn into_new_creates_a_revision_at_the_destination() {
+    let repo = stacked(Repo::init());
 
     squash(
         &repo,
         Squash {
-            source: SquashSource::WorkingCopyInto(rev("@-")),
-            emptied: EmptiedSource::Abandon,
+            fileset: Some(Fileset::parse("b.txt").unwrap()),
+            ..op(SquashSource::IntoNew {
+                from: rev("@"),
+                at: Destination::Before(rev("@")),
+            })
         },
-        SquashMessage::UseDestination,
+        SquashMessage::Given(msg("just b")),
     );
 
-    assert_eq!(repo.show("@-", "description.first_line()"), "a");
-    assert_eq!(repo.changed_paths("@-"), ["a.txt", "b.txt"]);
+    assert_eq!(repo.show("@-", "description.first_line()"), "just b");
+    assert_eq!(repo.changed_paths("@-"), ["b.txt"]);
+    assert_eq!(repo.changed_paths("@"), ["a.txt"]);
 }
 
 #[test]
 fn keep_emptied_leaves_the_source_in_place() {
-    let repo = Repo::init();
-    let repo = stacked(repo);
+    let repo = stacked(Repo::init());
 
     squash(
         &repo,
         Squash {
-            source: SquashSource::Revision(rev("@")),
             emptied: EmptiedSource::Keep,
+            ..op(SquashSource::Revision(rev("@")))
         },
         SquashMessage::Given(msg("merged")),
     );
@@ -91,4 +117,37 @@ fn keep_emptied_leaves_the_source_in_place() {
     assert_eq!(repo.show("@", "empty"), "true");
     assert_eq!(repo.show("@", "description.first_line()"), "b");
     assert_eq!(repo.subjects().len(), 3); // merged + kept b + root
+}
+
+#[test]
+fn from_alone_squashes_into_the_working_copy() {
+    let repo = stacked(Repo::init());
+
+    squash(
+        &repo,
+        op(SquashSource::Between {
+            from: Some(rev("@-")),
+            into: None,
+        }),
+        SquashMessage::UseDestination,
+    );
+
+    assert_eq!(repo.show("@", "description.first_line()"), "b");
+    assert_eq!(repo.changed_paths("@"), ["a.txt", "b.txt"]);
+}
+
+#[test]
+fn into_alone_squashes_the_working_copy() {
+    let repo = stacked(Repo::init()).new_change("c").file("c.txt", "c\n");
+
+    squash(
+        &repo,
+        op(SquashSource::Between {
+            from: None,
+            into: Some(rev("@--")),
+        }),
+        SquashMessage::UseDestination,
+    );
+
+    assert_eq!(repo.changed_paths("@--"), ["a.txt", "c.txt"]);
 }

@@ -1,9 +1,9 @@
-use rujutsu::jj::op::{Revert, RevertDestination};
+use rujutsu::jj::op::{Destination, Revert};
 use rujutsu::jj::Jj;
 
 use crate::common::{rev, Repo};
 
-fn revert(repo: &Repo, destination: RevertDestination) {
+fn revert(repo: &Repo, destination: Destination) {
     let out = repo
         .cli()
         .revert(&Revert {
@@ -26,7 +26,7 @@ fn two(repo: Repo) -> Repo {
 fn onto_applies_the_reverse_on_top() {
     let repo = two(Repo::init());
 
-    revert(&repo, RevertDestination::Onto(rev("@")));
+    revert(&repo, Destination::Onto(rev("@")));
 
     assert_eq!(repo.changed_paths("@+"), vec!["f"]);
     assert!(repo.show("@+", "description").contains("Revert"));
@@ -36,7 +36,7 @@ fn onto_applies_the_reverse_on_top() {
 fn after_inserts_the_reverse_before_the_children() {
     let repo = two(Repo::init());
 
-    revert(&repo, RevertDestination::After(rev("a")));
+    revert(&repo, Destination::After(rev("a")));
 
     assert!(repo.show("@-", "description").contains("Revert"));
     assert_eq!(repo.show("@--", "description.first_line()"), "a");
@@ -46,7 +46,7 @@ fn after_inserts_the_reverse_before_the_children() {
 fn before_inserts_the_reverse_under_the_revision() {
     let repo = two(Repo::init());
 
-    revert(&repo, RevertDestination::Before(rev("@")));
+    revert(&repo, Destination::Before(rev("@")));
 
     assert!(repo.show("@-", "description").contains("Revert"));
     assert_eq!(repo.show("@--", "description.first_line()"), "a");
@@ -58,7 +58,7 @@ fn between_inserts_the_reverse_in_place() {
 
     revert(
         &repo,
-        RevertDestination::Between {
+        Destination::Between {
             after: rev("a"),
             before: rev("@"),
         },

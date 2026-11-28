@@ -87,7 +87,12 @@ pub trait Jj: Send + Sync {
     // ---- interactive mutations ----
     fn describe_in_editor(&self, op: &Describe) -> Result<Outcome, JjError>;
     fn commit_in_editor(&self, op: &Commit) -> Result<Outcome, JjError>;
-    fn squash_in_editor(&self, op: &Squash) -> Result<Outcome, JjError>;
+    /// `msg: None` combines the descriptions in `$EDITOR`.
+    fn squash_in_editor(
+        &self,
+        op: &Squash,
+        msg: Option<&SquashMessage>,
+    ) -> Result<Outcome, JjError>;
     fn split_in_editor(&self, rev: &Revset) -> Result<Outcome, JjError>;
     /// `restore` choosing hunks in a diff editor (`tool`, or jj's default).
     fn restore_in_editor(&self, op: &Restore, tool: Option<&DiffTool>) -> Result<Outcome, JjError>;

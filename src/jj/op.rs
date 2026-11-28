@@ -209,6 +209,12 @@ impl Fileset {
     }
 }
 
+impl From<&RepoPath> for Fileset {
+    fn from(p: &RepoPath) -> Self {
+        Self(p.0.clone())
+    }
+}
+
 /// A diff editor named in jj's `merge-tools` config.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DiffTool(String);
@@ -317,12 +323,35 @@ pub struct NewChange {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SquashSource {
-    /// One working-copy file into the parent.
-    WorkingCopyPath(RepoPath),
-    /// A whole revision into its parent.
+    /// A revision into its parent.
     Revision(Revset),
-    /// The working copy into the given revision.
-    WorkingCopyInto(Revset),
+    /// `from` into `into`; `None` means `@` on either side.
+    Between {
+        from: Option<Revset>,
+        into: Option<Revset>,
+    },
+    IntoNew {
+        from: Revset,
+        at: Destination,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum HunkSelection {
+    #[default]
+    All,
+    Interactive,
+    Tool(DiffTool),
+}
+
+impl HunkSelection {
+    pub fn new(interactive: bool, tool: Option<DiffTool>) -> Self {
+        match tool {
+            Some(t) => Self::Tool(t),
+            None if interactive => Self::Interactive,
+            None => Self::All,
+        }
+    }
 }
 
 /// What happens to the source once its changes have moved out.
@@ -348,8 +377,8 @@ pub struct SquashOptions {
     pub description: SquashDescription,
 }
 
-/// How a headless squash describes the result. Combining descriptions in
-/// `$EDITOR` is `Jj::squash_in_editor` instead, so neither can collide.
+/// How a squash describes the result, when not by combining the
+/// descriptions in `$EDITOR`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SquashMessage {
     Given(Message),
@@ -359,6 +388,9 @@ pub enum SquashMessage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Squash {
     pub source: SquashSource,
+    /// `None` moves every path.
+    pub fileset: Option<Fileset>,
+    pub hunks: HunkSelection,
     pub emptied: EmptiedSource,
 }
 
@@ -387,9 +419,9 @@ pub struct Rebase {
     pub emptied: EmptiedCommits,
 }
 
-/// Where `revert` puts the reverting revisions.
+/// Where a command places the revisions it creates or moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RevertDestination {
+pub enum Destination {
     Onto(Revset),
     After(Revset),
     Before(Revset),
@@ -399,7 +431,7 @@ pub enum RevertDestination {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revert {
     pub revisions: Revset,
-    pub destination: RevertDestination,
+    pub destination: Destination,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -575,6 +607,17 @@ mod tests {
         assert!(Revset::parse("  ").is_err());
         assert_eq!(Revset::parse(" @- ").unwrap().as_str(), "@-");
         assert_eq!(Revset::working_copy().parents().as_str(), "@-");
+    }
+
+    #[test]
+    fn hunk_tool_wins_over_interactive() {
+        let tool = || DiffTool::parse("meld").ok();
+        assert_eq!(
+            HunkSelection::new(true, tool()),
+            HunkSelection::Tool(tool().unwrap())
+        );
+        assert_eq!(HunkSelection::new(true, None), HunkSelection::Interactive);
+        assert_eq!(HunkSelection::new(false, None), HunkSelection::All);
     }
 
     #[test]

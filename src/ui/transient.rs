@@ -13,9 +13,9 @@ use ratatui::text::{Line, Span};
 
 use crate::command::Menu;
 use crate::jj::op::{
-    Author, Checkout, Deletions, DiffFormat, DiffTool, EmptiedCommits, EmptiedSource, Fetch,
-    Fileset, Invalid, MetaeditOptions, Placement, PushOptions, RebaseKind, RestoreDescendants,
-    Revset, RunMode, Signature, SquashDescription, SquashOptions, Whitespace,
+    Author, Checkout, Deletions, Destination, DiffFormat, DiffTool, EmptiedCommits, EmptiedSource,
+    Fetch, Fileset, Invalid, MetaeditOptions, Placement, PushOptions, RebaseKind,
+    RestoreDescendants, Revset, RunMode, Signature, SquashDescription, SquashOptions, Whitespace,
 };
 use crate::keymap::KeyPress;
 use crate::theme::Theme;
@@ -27,10 +27,9 @@ pub enum TransientAction {
     Describe(Author),
     Commit(Author),
     New(Placement, Checkout),
-    /// Squash the revision at point into its parent.
-    Squash(SquashOptions),
-    /// Squash the working copy into the revision at point.
-    SquashInto(SquashOptions),
+    Squash(SquashChoices),
+    /// Squash into the revision at point.
+    SquashInto(SquashChoices),
     Rebase(RebaseKind, EmptiedCommits),
     BookmarkCreate,
     BookmarkSet,
@@ -198,50 +197,200 @@ pub static NEW: MenuDef<Checkout> = MenuDef {
     ],
 };
 
-pub static SQUASH: MenuDef<SquashOptions> = MenuDef {
+/// `--onto` / `--insert-after` / `--insert-before`. `onto` excludes
+/// `after`/`before`: setting one side clears the other, as jj rejects the
+/// combination.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DestinationChoices {
+    pub onto: Option<Revset>,
+    pub after: Option<Revset>,
+    pub before: Option<Revset>,
+}
+
+impl DestinationChoices {
+    fn set_onto(&mut self, t: &str) -> Result<(), String> {
+        self.onto = optional(t, Revset::parse)?;
+        if self.onto.is_some() {
+            self.after = None;
+            self.before = None;
+        }
+        Ok(())
+    }
+
+    fn set_after(&mut self, t: &str) -> Result<(), String> {
+        self.after = optional(t, Revset::parse)?;
+        if self.after.is_some() {
+            self.onto = None;
+        }
+        Ok(())
+    }
+
+    fn set_before(&mut self, t: &str) -> Result<(), String> {
+        self.before = optional(t, Revset::parse)?;
+        if self.before.is_some() {
+            self.onto = None;
+        }
+        Ok(())
+    }
+
+    pub fn get(&self) -> Option<Destination> {
+        match (&self.onto, &self.after, &self.before) {
+            (_, Some(after), Some(before)) => Some(Destination::Between {
+                after: after.clone(),
+                before: before.clone(),
+            }),
+            (_, Some(after), None) => Some(Destination::After(after.clone())),
+            (_, None, Some(before)) => Some(Destination::Before(before.clone())),
+            (Some(onto), None, None) => Some(Destination::Onto(onto.clone())),
+            (None, None, None) => None,
+        }
+    }
+}
+
+macro_rules! destination_items {
+    ($f:ident) => {
+        [
+            Item::Arg {
+                key: "-o",
+                label: "--onto",
+                desc: "Place onto",
+                set: |c, t| c.$f.set_onto(t),
+                shown: |c| c.$f.onto.as_ref().map(ToString::to_string),
+                revision: true,
+            },
+            Item::Arg {
+                key: "-A",
+                label: "--insert-after",
+                desc: "Insert after",
+                set: |c, t| c.$f.set_after(t),
+                shown: |c| c.$f.after.as_ref().map(ToString::to_string),
+                revision: true,
+            },
+            Item::Arg {
+                key: "-B",
+                label: "--insert-before",
+                desc: "Insert before",
+                set: |c, t| c.$f.set_before(t),
+                shown: |c| c.$f.before.as_ref().map(ToString::to_string),
+                revision: true,
+            },
+        ]
+    };
+}
+
+/// The squash menu's choices. Unset `from`/`into`/destination squash
+/// what is at point into its parent (see `app::ops::revise`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SquashChoices {
+    pub from: Option<Revset>,
+    pub into: Option<Revset>,
+    pub destination: DestinationChoices,
+    pub fileset: Option<Fileset>,
+    pub interactive: bool,
+    /// Implies interactive.
+    pub tool: Option<DiffTool>,
+    pub options: SquashOptions,
+}
+
+pub static SQUASH: MenuDef<SquashChoices> = MenuDef {
     title: "Squash",
     groups: &[
         Group {
             title: "Arguments",
             items: &[
+                Item::Arg {
+                    key: "-f",
+                    label: "--from",
+                    desc: "Squash from (default: revision at point)",
+                    set: |c, t| {
+                        c.from = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.from.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Arg {
+                    key: "-t",
+                    label: "--into",
+                    desc: "Squash into (default: parent of --from)",
+                    set: |c, t| {
+                        c.into = optional(t, Revset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.into.as_ref().map(ToString::to_string),
+                    revision: true,
+                },
+                Item::Switch {
+                    key: "-i",
+                    label: "--interactive",
+                    desc: "Choose the changes in the diff editor",
+                    toggle: |c| c.interactive = !c.interactive,
+                    is_on: |c| c.interactive,
+                },
+                Item::Arg {
+                    key: "=t",
+                    label: "--tool",
+                    desc: "Diff editor to use (implies --interactive)",
+                    set: |c, t| {
+                        c.tool = optional(t, DiffTool::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.tool.as_ref().map(ToString::to_string),
+                    revision: false,
+                },
+                Item::Arg {
+                    key: "--",
+                    label: "--",
+                    desc: "Squash only these paths (fileset)",
+                    set: |c, t| {
+                        c.fileset = optional(t, Fileset::parse)?;
+                        Ok(())
+                    },
+                    shown: |c| c.fileset.as_ref().map(ToString::to_string),
+                    revision: false,
+                },
                 Item::Switch {
                     key: "-k",
                     label: "--keep-emptied",
                     desc: "Keep the emptied source revision",
-                    toggle: |o| {
-                        o.emptied = match o.emptied {
+                    toggle: |c| {
+                        c.options.emptied = match c.options.emptied {
                             EmptiedSource::Abandon => EmptiedSource::Keep,
                             EmptiedSource::Keep => EmptiedSource::Abandon,
                         }
                     },
-                    is_on: |o| o.emptied == EmptiedSource::Keep,
+                    is_on: |c| c.options.emptied == EmptiedSource::Keep,
                 },
                 Item::Switch {
                     key: "-u",
                     label: "--use-destination-message",
                     desc: "Keep the destination's description",
-                    toggle: |o| {
-                        o.description = match o.description {
+                    toggle: |c| {
+                        c.options.description = match c.options.description {
                             SquashDescription::Combine => SquashDescription::UseDestination,
                             SquashDescription::UseDestination => SquashDescription::Combine,
                         }
                     },
-                    is_on: |o| o.description == SquashDescription::UseDestination,
+                    is_on: |c| c.options.description == SquashDescription::UseDestination,
                 },
             ],
+        },
+        Group {
+            title: "Into a new revision",
+            items: &destination_items!(destination),
         },
         Group {
             title: "Actions",
             items: &[
                 Item::Action {
                     key: "s",
-                    desc: "Squash the revision at point into its parent",
-                    build: |o| TransientAction::Squash(o.clone()),
+                    desc: "Squash (default: what is at point into its parent)",
+                    build: |c| TransientAction::Squash(c.clone()),
                 },
                 Item::Action {
                     key: "t",
-                    desc: "Squash the working copy into the revision at point",
-                    build: |o| TransientAction::SquashInto(o.clone()),
+                    desc: "Squash --from (default: @) into the revision at point",
+                    build: |c| TransientAction::SquashInto(c.clone()),
                 },
             ],
         },
@@ -739,14 +888,10 @@ pub static DIFF: MenuDef<DiffChoices> = MenuDef {
     ],
 };
 
-/// The revert menu's choices. `onto` excludes `after`/`before`: setting
-/// one side clears the other, as jj rejects the combination.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RevertChoices {
     pub revisions: Option<Revset>,
-    pub onto: Option<Revset>,
-    pub after: Option<Revset>,
-    pub before: Option<Revset>,
+    pub destination: DestinationChoices,
 }
 
 pub static REVERT: MenuDef<RevertChoices> = MenuDef {
@@ -754,62 +899,21 @@ pub static REVERT: MenuDef<RevertChoices> = MenuDef {
     groups: &[
         Group {
             title: "Arguments",
-            items: &[
-                Item::Arg {
-                    key: "-r",
-                    label: "--revision",
-                    desc: "Revisions to revert (default: revision at point)",
-                    set: |c, t| {
-                        c.revisions = optional(t, Revset::parse)?;
-                        Ok(())
-                    },
-                    shown: |c| c.revisions.as_ref().map(ToString::to_string),
-                    revision: true,
+            items: &[Item::Arg {
+                key: "-r",
+                label: "--revision",
+                desc: "Revisions to revert (default: revision at point)",
+                set: |c, t| {
+                    c.revisions = optional(t, Revset::parse)?;
+                    Ok(())
                 },
-                Item::Arg {
-                    key: "-o",
-                    label: "--onto",
-                    desc: "Apply the reverse on top of (default: @)",
-                    set: |c, t| {
-                        c.onto = optional(t, Revset::parse)?;
-                        if c.onto.is_some() {
-                            c.after = None;
-                            c.before = None;
-                        }
-                        Ok(())
-                    },
-                    shown: |c| c.onto.as_ref().map(ToString::to_string),
-                    revision: true,
-                },
-                Item::Arg {
-                    key: "-A",
-                    label: "--insert-after",
-                    desc: "Insert the reverse after",
-                    set: |c, t| {
-                        c.after = optional(t, Revset::parse)?;
-                        if c.after.is_some() {
-                            c.onto = None;
-                        }
-                        Ok(())
-                    },
-                    shown: |c| c.after.as_ref().map(ToString::to_string),
-                    revision: true,
-                },
-                Item::Arg {
-                    key: "-B",
-                    label: "--insert-before",
-                    desc: "Insert the reverse before",
-                    set: |c, t| {
-                        c.before = optional(t, Revset::parse)?;
-                        if c.before.is_some() {
-                            c.onto = None;
-                        }
-                        Ok(())
-                    },
-                    shown: |c| c.before.as_ref().map(ToString::to_string),
-                    revision: true,
-                },
-            ],
+                shown: |c| c.revisions.as_ref().map(ToString::to_string),
+                revision: true,
+            }],
+        },
+        Group {
+            title: "Destination (default: onto @)",
+            items: &destination_items!(destination),
         },
         Group {
             title: "Actions",
@@ -1119,11 +1223,11 @@ mod tests {
         let mut st = TransientState::new(&SQUASH);
         assert_eq!(st.on_key(&key('-')), TransientResult::Consumed);
         assert_eq!(st.on_key(&key('k')), TransientResult::Consumed);
-        assert_eq!(st.choices.emptied, EmptiedSource::Keep);
+        assert_eq!(st.choices.options.emptied, EmptiedSource::Keep);
         // Toggling off again.
         st.on_key(&key('-'));
         st.on_key(&key('k'));
-        assert_eq!(st.choices, SquashOptions::default());
+        assert_eq!(st.choices, SquashChoices::default());
     }
 
     #[test]
@@ -1133,9 +1237,12 @@ mod tests {
         st.on_key(&key('u'));
         assert_eq!(
             st.on_key(&key('s')),
-            TransientResult::Invoke(TransientAction::Squash(SquashOptions {
-                emptied: EmptiedSource::Abandon,
-                description: SquashDescription::UseDestination,
+            TransientResult::Invoke(TransientAction::Squash(SquashChoices {
+                options: SquashOptions {
+                    emptied: EmptiedSource::Abandon,
+                    description: SquashDescription::UseDestination,
+                },
+                ..SquashChoices::default()
             }))
         );
     }
@@ -1197,17 +1304,36 @@ mod tests {
     }
 
     #[test]
-    fn revert_onto_and_insert_exclude_each_other() {
+    fn onto_clears_insert_after_and_before() {
         let mut st = TransientState::new(&REVERT);
         st.set_value("-A", "a").unwrap();
         st.set_value("-B", "b").unwrap();
         st.set_value("-o", "main").unwrap();
-        assert_eq!((&st.choices.after, &st.choices.before), (&None, &None));
+        let d = &st.choices.destination;
+        assert_eq!((&d.after, &d.before), (&None, &None));
+    }
+
+    #[test]
+    fn insert_before_clears_onto() {
+        let mut st = TransientState::new(&REVERT);
+        st.set_value("-o", "main").unwrap();
         st.set_value("-B", "b").unwrap();
-        assert_eq!(st.choices.onto, None);
+        assert_eq!(st.choices.destination.onto, None);
+    }
+
+    #[test]
+    fn insert_after_and_before_make_between() {
+        let mut st = TransientState::new(&REVERT);
+        st.set_value("-B", "b").unwrap();
         st.set_value("-A", "a").unwrap();
-        assert_eq!(st.choices.before, Revset::parse("b").ok());
-        assert_eq!(st.choices.after, Revset::parse("a").ok());
+        let r = |s| Revset::parse(s).unwrap();
+        assert_eq!(
+            st.choices.destination.get(),
+            Some(Destination::Between {
+                after: r("a"),
+                before: r("b"),
+            })
+        );
     }
 
     #[test]
