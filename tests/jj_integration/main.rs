@@ -28,4 +28,5 @@ mod revert;
 mod show;
 mod squash;
 mod status;
+mod tag;
 mod undo;

@@ -117,6 +117,16 @@ impl BookmarkName {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TagName(String);
+display_inner!(TagName);
+
+impl TagName {
+    pub fn parse(s: &str) -> Result<Self, Invalid> {
+        one_word("tag name", s).map(Self)
+    }
+}
+
 /// A remote-tracking bookmark, `name@remote`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RemoteBookmark {
@@ -410,6 +420,20 @@ pub enum BookmarkOp {
     Forget(BookmarkName),
     Track(RemoteBookmark),
     Untrack(RemoteBookmark),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TagOp {
+    /// Fails when the tag already exists.
+    Create {
+        name: TagName,
+        at: Revset,
+    },
+    Move {
+        name: TagName,
+        at: Revset,
+    },
+    Delete(TagName),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

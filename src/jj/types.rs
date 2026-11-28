@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, Revset};
+use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, Revset, TagName};
 
 /// Which diff a file or hunk belongs to. Commands dispatch on this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -146,6 +146,8 @@ pub struct StatusSnapshot {
     pub log: Vec<LogRow>,
     /// All bookmarks, for pickers.
     pub bookmarks: Vec<BookmarkRef>,
+    /// All local tags, for pickers.
+    pub tags: Vec<TagName>,
 }
 
 /// Bookmarks plus a few revset symbols worth offering for completion.

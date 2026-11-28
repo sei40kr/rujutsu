@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use super::op::{
     BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, Metaedit,
-    NewChange, OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage,
+    NewChange, OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage, TagOp,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{Jj, JjError, Outcome};
@@ -23,6 +23,7 @@ pub enum Call {
     Metaedit(Metaedit),
     Revert(Revert),
     Bookmark(BookmarkOp),
+    Tag(TagOp),
     Push(Push),
     Fetch(Fetch),
     Abandon(Revset),
@@ -109,6 +110,9 @@ impl Jj for FakeJj {
     }
     fn bookmark(&self, op: &BookmarkOp) -> Result<Outcome, JjError> {
         self.record(Call::Bookmark(op.clone()))
+    }
+    fn tag(&self, op: &TagOp) -> Result<Outcome, JjError> {
+        self.record(Call::Tag(op.clone()))
     }
     fn push(&self, op: &Push) -> Result<Outcome, JjError> {
         self.record(Call::Push(op.clone()))

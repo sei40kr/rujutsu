@@ -15,7 +15,7 @@ use std::path::Path;
 
 use op::{
     BookmarkOp, Commit, Describe, DiffQuery, DiffTool, Fetch, LogQuery, Message, Metaedit,
-    NewChange, OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage,
+    NewChange, OperationId, Push, Rebase, Restore, Revert, Revset, Squash, SquashMessage, TagOp,
 };
 use types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 
@@ -72,6 +72,7 @@ pub trait Jj: Send + Sync {
     fn metaedit(&self, op: &Metaedit) -> Result<Outcome, JjError>;
     fn revert(&self, op: &Revert) -> Result<Outcome, JjError>;
     fn bookmark(&self, op: &BookmarkOp) -> Result<Outcome, JjError>;
+    fn tag(&self, op: &TagOp) -> Result<Outcome, JjError>;
     fn push(&self, op: &Push) -> Result<Outcome, JjError>;
     fn fetch(&self, op: &Fetch) -> Result<Outcome, JjError>;
     fn abandon(&self, rev: &Revset) -> Result<Outcome, JjError>;

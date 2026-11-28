@@ -39,6 +39,10 @@ pub enum TransientAction {
     BookmarkTrack,
     BookmarkUntrack,
     BookmarkForget,
+    TagCreate,
+    TagMove,
+    TagDelete,
+    TagList,
     /// Push every tracked bookmark.
     Push(PushOptions),
     /// Push a picked bookmark.
@@ -324,6 +328,35 @@ pub static BOOKMARK: MenuDef<()> = MenuDef {
                 key: "f",
                 desc: "Forget (local and remote refs)",
                 build: |_| TransientAction::BookmarkForget,
+            },
+        ],
+    }],
+};
+
+pub static TAG: MenuDef<()> = MenuDef {
+    title: "Tag",
+    groups: &[Group {
+        title: "Actions",
+        items: &[
+            Item::Action {
+                key: "l",
+                desc: "List tagged revisions",
+                build: |_| TransientAction::TagList,
+            },
+            Item::Action {
+                key: "c",
+                desc: "Create at the revision at point",
+                build: |_| TransientAction::TagCreate,
+            },
+            Item::Action {
+                key: "m",
+                desc: "Move to the revision at point",
+                build: |_| TransientAction::TagMove,
+            },
+            Item::Action {
+                key: "d",
+                desc: "Delete",
+                build: |_| TransientAction::TagDelete,
             },
         ],
     }],
@@ -883,6 +916,7 @@ pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
         Menu::Diff => Box::new(TransientState::new(&DIFF)),
         Menu::Revert => Box::new(TransientState::new(&REVERT)),
         Menu::Metaedit => Box::new(TransientState::new(&METAEDIT)),
+        Menu::Tag => Box::new(TransientState::new(&TAG)),
     }
 }
 

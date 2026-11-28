@@ -17,6 +17,7 @@ mod remote;
 mod restore;
 mod revert;
 mod revise;
+mod tag;
 
 use crate::command::Menu;
 use crate::ui::transient::{self, TransientAction};
@@ -44,6 +45,7 @@ impl App {
             Diff(choices) => self.diff_action(choices),
             Revert(choices) => self.revert_action(choices),
             Metaedit(choices) => self.metaedit_action(choices),
+            TagCreate | TagMove | TagDelete | TagList => self.tag_action(action),
         }
     }
 }

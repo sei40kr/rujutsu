@@ -13,7 +13,7 @@ use super::op::{
     DiffTool, EmptiedCommits, EmptiedSource, Fetch, LogQuery, LogScope, Message, Metaedit,
     NewChange, OperationId, Placement, Push, PushScope, Rebase, RebaseKind, Restore,
     RestoreDescendants, RestoreSource, Revert, RevertDestination, Revset, RunMode, Squash,
-    SquashMessage, SquashSource, Whitespace,
+    SquashMessage, SquashSource, TagOp, Whitespace,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -280,7 +280,7 @@ impl Jj for JjCli {
         }
         let working_copy = parse::parse_rev_entries(&wc_out.stdout).into_iter().next();
 
-        let (parents, diff, log, conflicts, bookmarks) = std::thread::scope(|s| {
+        let (parents, diff, log, conflicts, bookmarks, tags) = std::thread::scope(|s| {
             let parents =
                 s.spawn(|| self.read(&["log", "--no-graph", "-r", "parents(@)", "-T", &tmpl]));
             let diff = s.spawn(|| self.read(&["diff", "-r", "@", "--git"]));
@@ -301,12 +301,14 @@ impl Jj for JjCli {
                     "concat(name, \"\\0\", if(remote, remote, \"\"), \"\\n\")",
                 ])
             });
+            let tags = s.spawn(|| self.read(&["tag", "list", "-T", "name ++ \"\\n\""]));
             (
                 parents.join().unwrap(),
                 diff.join().unwrap(),
                 log.join().unwrap(),
                 conflicts.join().unwrap(),
                 bookmarks.join().unwrap(),
+                tags.join().unwrap(),
             )
         });
 
@@ -322,6 +324,7 @@ impl Jj for JjCli {
             diff: Arc::new(parse::parse_diff(&diff?.stdout)),
             log: parse::parse_log_rows(&log?.stdout),
             bookmarks: parse::parse_bookmarks(&bookmarks?.stdout),
+            tags: parse::parse_tags(&tags?.stdout),
         })
     }
 
@@ -502,6 +505,21 @@ impl Jj for JjCli {
             }
         };
         self.run(&a)
+    }
+
+    fn tag(&self, op: &TagOp) -> Result<Outcome, JjError> {
+        self.run(&match op {
+            TagOp::Create { name, at } => vec!["tag", "set", name.as_str(), "-r", at.as_str()],
+            TagOp::Move { name, at } => vec![
+                "tag",
+                "set",
+                name.as_str(),
+                "-r",
+                at.as_str(),
+                "--allow-move",
+            ],
+            TagOp::Delete(name) => vec!["tag", "delete", name.as_str()],
+        })
     }
 
     fn push(&self, op: &Push) -> Result<Outcome, JjError> {

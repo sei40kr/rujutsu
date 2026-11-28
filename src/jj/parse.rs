@@ -7,7 +7,7 @@
 //! continues the preceding revision's description, and any other line is a
 //! pure graph line ("│", "├─╯", "~").
 
-use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath};
+use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, TagName};
 use super::types::{FileDiff, Hunk, LogRow, OpEntry, OpLogRow, RevEntry};
 
 /// Starts a description continuation line in `LOG_TEMPLATE` output; the text
@@ -123,6 +123,13 @@ pub fn parse_bookmarks(text: &str) -> Vec<BookmarkRef> {
             };
             BookmarkRef::parse(&text).ok()
         })
+        .collect()
+}
+
+/// Parse `jj tag list -T 'name ++ "\n"'` output.
+pub fn parse_tags(text: &str) -> Vec<TagName> {
+    text.lines()
+        .filter_map(|l| TagName::parse(l).ok())
         .collect()
 }
 
@@ -251,6 +258,17 @@ fn unquote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_are_one_per_line() {
+        let names = |v: &[&str]| {
+            v.iter()
+                .map(|t| TagName::parse(t).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(parse_tags("v1\nv2\n"), names(&["v1", "v2"]));
+        assert_eq!(parse_tags(""), names(&[]));
+    }
 
     #[test]
     fn log_rows_split_graph_and_fields() {

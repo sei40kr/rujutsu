@@ -96,6 +96,7 @@ pub enum Menu {
     Diff,
     Revert,
     Metaedit,
+    Tag,
 }
 
 pub struct CommandInfo {
@@ -293,6 +294,7 @@ pub const COMMANDS: &[CommandInfo] = &[
         "metaedit",
         "Open the metaedit menu",
     ),
+    ci(Command::Transient(Menu::Tag), "tag", "Open the tag menu"),
     ci(
         Command::OpRestore,
         "op-restore",
