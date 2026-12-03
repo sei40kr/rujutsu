@@ -311,7 +311,10 @@ impl App {
     pub(crate) fn rev_at_point(&self) -> Revset {
         use crate::ui::section::SectionValue;
         match self.panes.last().map(|p| p.value_at_cursor()) {
-            Some(SectionValue::Revision { change_id }) => change_id.into(),
+            Some(SectionValue::Revision { change_id })
+            | Some(SectionValue::Workspace {
+                target: change_id, ..
+            }) => change_id.into(),
             _ => Revset::working_copy(),
         }
     }

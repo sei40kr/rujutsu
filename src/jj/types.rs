@@ -4,7 +4,10 @@
 
 use std::sync::Arc;
 
-use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, Revset, TagName};
+use super::op::{
+    BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, Revset, TagName, WorkspaceName,
+};
+use std::path::PathBuf;
 
 /// Which diff a file or hunk belongs to. Commands dispatch on this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -129,6 +132,18 @@ pub struct RevisionView {
     pub files: Vec<FileDiff>,
 }
 
+/// One workspace of the repo, as `jj workspace list` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceRow {
+    pub name: WorkspaceName,
+    /// The workspace's working-copy commit.
+    pub target: ChangeId,
+    pub subject: String,
+    pub root: PathBuf,
+    /// Whether this is the workspace rujutsu runs in.
+    pub current: bool,
+}
+
 /// Everything the status buffer needs, read in one refresh pass.
 #[derive(Debug, Clone, Default)]
 pub struct StatusSnapshot {
@@ -148,6 +163,7 @@ pub struct StatusSnapshot {
     pub bookmarks: Vec<BookmarkRef>,
     /// All local tags, for pickers.
     pub tags: Vec<TagName>,
+    pub workspaces: Vec<WorkspaceRow>,
 }
 
 /// Bookmarks plus a few revset symbols worth offering for completion.

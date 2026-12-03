@@ -42,6 +42,11 @@ pub enum TransientAction {
     TagMove,
     TagDelete,
     TagList,
+    WorkspaceAdd,
+    WorkspaceForget,
+    WorkspaceRename,
+    WorkspaceUpdateStale,
+    WorkspaceCopyRoot,
     /// Push every tracked bookmark.
     Push(PushOptions),
     /// Push a picked bookmark.
@@ -506,6 +511,40 @@ pub static TAG: MenuDef<()> = MenuDef {
                 key: "d",
                 desc: "Delete",
                 build: |_| TransientAction::TagDelete,
+            },
+        ],
+    }],
+};
+
+pub static WORKSPACE: MenuDef<()> = MenuDef {
+    title: "Workspace",
+    groups: &[Group {
+        title: "Actions",
+        items: &[
+            Item::Action {
+                key: "a",
+                desc: "Add at a path",
+                build: |_| TransientAction::WorkspaceAdd,
+            },
+            Item::Action {
+                key: "f",
+                desc: "Forget",
+                build: |_| TransientAction::WorkspaceForget,
+            },
+            Item::Action {
+                key: "n",
+                desc: "Rename the current workspace",
+                build: |_| TransientAction::WorkspaceRename,
+            },
+            Item::Action {
+                key: "u",
+                desc: "Update a stale working copy",
+                build: |_| TransientAction::WorkspaceUpdateStale,
+            },
+            Item::Action {
+                key: "r",
+                desc: "Copy the root path",
+                build: |_| TransientAction::WorkspaceCopyRoot,
             },
         ],
     }],
@@ -1021,6 +1060,7 @@ pub fn open(menu: Menu) -> Box<dyn OpenMenu> {
         Menu::Revert => Box::new(TransientState::new(&REVERT)),
         Menu::Metaedit => Box::new(TransientState::new(&METAEDIT)),
         Menu::Tag => Box::new(TransientState::new(&TAG)),
+        Menu::Workspace => Box::new(TransientState::new(&WORKSPACE)),
     }
 }
 

@@ -7,8 +7,8 @@
 //! continues the preceding revision's description, and any other line is a
 //! pure graph line ("│", "├─╯", "~").
 
-use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, TagName};
-use super::types::{FileDiff, Hunk, LogRow, OpEntry, OpLogRow, RevEntry};
+use super::op::{BookmarkRef, ChangeId, CommitId, OperationId, RepoPath, TagName, WorkspaceName};
+use super::types::{FileDiff, Hunk, LogRow, OpEntry, OpLogRow, RevEntry, WorkspaceRow};
 
 /// Starts a description continuation line in `LOG_TEMPLATE` output; the text
 /// before it is the graph prefix.
@@ -130,6 +130,23 @@ pub fn parse_bookmarks(text: &str) -> Vec<BookmarkRef> {
 pub fn parse_tags(text: &str) -> Vec<TagName> {
     text.lines()
         .filter_map(|l| TagName::parse(l).ok())
+        .collect()
+}
+
+/// Parse `jj workspace list` output under `WORKSPACE_TEMPLATE`: one
+/// `name NUL root NUL change id NUL subject NUL current` line per workspace.
+pub fn parse_workspaces(text: &str) -> Vec<WorkspaceRow> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('\0');
+            Some(WorkspaceRow {
+                name: WorkspaceName::parse(f.next()?).ok()?,
+                root: f.next()?.into(),
+                target: ChangeId::parse(f.next()?).ok()?,
+                subject: f.next()?.to_string(),
+                current: f.next()? == "1",
+            })
+        })
         .collect()
 }
 
@@ -258,6 +275,19 @@ fn unquote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspaces_split_on_nul() {
+        let rows = parse_workspaces("default\0/r\0abc\0wip\x001\nws2\0/r2\0def\0\0\n");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name.as_str(), "default");
+        assert_eq!(rows[0].root, std::path::Path::new("/r"));
+        assert_eq!(rows[0].target.as_str(), "abc");
+        assert_eq!(rows[0].subject, "wip");
+        assert!(rows[0].current);
+        assert!(!rows[1].current);
+        assert_eq!(rows[1].subject, "");
+    }
 
     #[test]
     fn tags_are_one_per_line() {

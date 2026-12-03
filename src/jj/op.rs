@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 
 /// A value object's input was rejected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -124,6 +125,16 @@ display_inner!(TagName);
 impl TagName {
     pub fn parse(s: &str) -> Result<Self, Invalid> {
         one_word("tag name", s).map(Self)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WorkspaceName(String);
+display_inner!(WorkspaceName);
+
+impl WorkspaceName {
+    pub fn parse(s: &str) -> Result<Self, Invalid> {
+        one_word("workspace name", s).map(Self)
     }
 }
 
@@ -466,6 +477,18 @@ pub enum TagOp {
         at: Revset,
     },
     Delete(TagName),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceOp {
+    /// Adds a workspace at `destination`, named after its directory.
+    Add {
+        destination: PathBuf,
+    },
+    Forget(WorkspaceName),
+    /// Renames the current workspace.
+    Rename(WorkspaceName),
+    UpdateStale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

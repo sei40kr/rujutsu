@@ -18,6 +18,7 @@ mod restore;
 mod revert;
 mod revise;
 mod tag;
+mod workspace;
 
 use crate::command::Menu;
 use crate::ui::transient::{self, TransientAction};
@@ -46,6 +47,8 @@ impl App {
             Revert(choices) => self.revert_action(choices),
             Metaedit(choices) => self.metaedit_action(choices),
             TagCreate | TagMove | TagDelete | TagList => self.tag_action(action),
+            WorkspaceAdd | WorkspaceForget | WorkspaceRename | WorkspaceUpdateStale
+            | WorkspaceCopyRoot => self.workspace_action(action),
         }
     }
 }

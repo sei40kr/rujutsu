@@ -30,3 +30,4 @@ mod squash;
 mod status;
 mod tag;
 mod undo;
+mod workspace;

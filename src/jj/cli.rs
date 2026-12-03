@@ -13,7 +13,7 @@ use super::op::{
     DiffRange, DiffTool, EmptiedCommits, EmptiedSource, Fetch, HunkSelection, LogQuery, LogScope,
     Message, Metaedit, NewChange, OperationId, Placement, Push, PushScope, Rebase, RebaseKind,
     Restore, RestoreDescendants, RestoreSource, Revert, Revset, RunMode, Squash, SquashMessage,
-    SquashSource, TagOp, Whitespace,
+    SquashSource, TagOp, Whitespace, WorkspaceOp,
 };
 use super::types::{LogRow, OpLogRow, RevisionView, StatusSnapshot};
 use super::{parse, Jj, JjError, Outcome};
@@ -38,6 +38,14 @@ pub const LOG_TEMPLATE: &str = concat!(
     "change_id.shortest(8).prefix().len(), \"\\0\", commit_id.shortest(8).prefix().len(), \"\\0\", ",
     "working_copies, ",
     "description.lines().skip(1).map(|l| \"\\n\\x1e\" ++ l).join(\"\"))",
+);
+
+/// `jj workspace list` rows: name, root, target change id, subject, and "1"
+/// for the workspace this repo path is. Parsed by `parse::parse_workspaces`.
+const WORKSPACE_TEMPLATE: &str = concat!(
+    "concat(name, \"\\0\", root, \"\\0\", target.change_id().shortest(8), \"\\0\", ",
+    "target.description().first_line(), \"\\0\", ",
+    "if(target.current_working_copy(), \"1\", \"\"), \"\\n\")",
 );
 
 /// `LOG_TEMPLATE` with an explicit newline, for `--no-graph` reads.
@@ -313,37 +321,41 @@ impl Jj for JjCli {
         }
         let working_copy = parse::parse_rev_entries(&wc_out.stdout).into_iter().next();
 
-        let (parents, diff, log, conflicts, bookmarks, tags) = std::thread::scope(|s| {
-            let parents =
-                s.spawn(|| self.read(&["log", "--no-graph", "-r", "parents(@)", "-T", &tmpl]));
-            let diff = s.spawn(|| self.read(&["diff", "-r", "@", "--git"]));
-            let log = s.spawn(|| {
-                let mut args = vec!["log", "-T", LOG_TEMPLATE];
-                if let Some(revset) = log_revset {
-                    args.extend(["-r", revset.as_str()]);
-                }
-                self.read(&args)
+        let (parents, diff, log, conflicts, bookmarks, tags, workspaces) =
+            std::thread::scope(|s| {
+                let parents =
+                    s.spawn(|| self.read(&["log", "--no-graph", "-r", "parents(@)", "-T", &tmpl]));
+                let diff = s.spawn(|| self.read(&["diff", "-r", "@", "--git"]));
+                let log = s.spawn(|| {
+                    let mut args = vec!["log", "-T", LOG_TEMPLATE];
+                    if let Some(revset) = log_revset {
+                        args.extend(["-r", revset.as_str()]);
+                    }
+                    self.read(&args)
+                });
+                // Exits non-zero when there are no conflicts; treated as empty.
+                let conflicts = s.spawn(|| self.run_read(&["resolve", "--list"]));
+                let bookmarks = s.spawn(|| {
+                    self.read(&[
+                        "bookmark",
+                        "list",
+                        "-T",
+                        "concat(name, \"\\0\", if(remote, remote, \"\"), \"\\n\")",
+                    ])
+                });
+                let tags = s.spawn(|| self.read(&["tag", "list", "-T", "name ++ \"\\n\""]));
+                let workspaces =
+                    s.spawn(|| self.read(&["workspace", "list", "-T", WORKSPACE_TEMPLATE]));
+                (
+                    parents.join().unwrap(),
+                    diff.join().unwrap(),
+                    log.join().unwrap(),
+                    conflicts.join().unwrap(),
+                    bookmarks.join().unwrap(),
+                    tags.join().unwrap(),
+                    workspaces.join().unwrap(),
+                )
             });
-            // Exits non-zero when there are no conflicts; treated as empty.
-            let conflicts = s.spawn(|| self.run_read(&["resolve", "--list"]));
-            let bookmarks = s.spawn(|| {
-                self.read(&[
-                    "bookmark",
-                    "list",
-                    "-T",
-                    "concat(name, \"\\0\", if(remote, remote, \"\"), \"\\n\")",
-                ])
-            });
-            let tags = s.spawn(|| self.read(&["tag", "list", "-T", "name ++ \"\\n\""]));
-            (
-                parents.join().unwrap(),
-                diff.join().unwrap(),
-                log.join().unwrap(),
-                conflicts.join().unwrap(),
-                bookmarks.join().unwrap(),
-                tags.join().unwrap(),
-            )
-        });
 
         let conflicts = match conflicts? {
             out if out.ok() => parse::parse_conflict_list(&out.stdout),
@@ -358,6 +370,7 @@ impl Jj for JjCli {
             log: parse::parse_log_rows(&log?.stdout),
             bookmarks: parse::parse_bookmarks(&bookmarks?.stdout),
             tags: parse::parse_tags(&tags?.stdout),
+            workspaces: parse::parse_workspaces(&workspaces?.stdout),
         })
     }
 
@@ -545,6 +558,19 @@ impl Jj for JjCli {
                 "--allow-move",
             ],
             TagOp::Delete(name) => vec!["tag", "delete", name.as_str()],
+        })
+    }
+
+    fn workspace(&self, op: &WorkspaceOp) -> Result<Outcome, JjError> {
+        let dest;
+        self.run(&match op {
+            WorkspaceOp::Add { destination } => {
+                dest = destination.to_string_lossy();
+                vec!["workspace", "add", &dest]
+            }
+            WorkspaceOp::Forget(name) => vec!["workspace", "forget", name.as_str()],
+            WorkspaceOp::Rename(name) => vec!["workspace", "rename", name.as_str()],
+            WorkspaceOp::UpdateStale => vec!["workspace", "update-stale"],
         })
     }
 

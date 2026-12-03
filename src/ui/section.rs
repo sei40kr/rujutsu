@@ -8,7 +8,7 @@ use std::rc::Rc;
 use ratatui::style::Color;
 use ratatui::text::Line;
 
-use crate::jj::op::{ChangeId, OperationId, RepoPath};
+use crate::jj::op::{ChangeId, OperationId, RepoPath, WorkspaceName};
 use crate::jj::types::DiffArea;
 
 pub type SectionId = u64;
@@ -34,6 +34,10 @@ pub enum SectionValue {
     Operation {
         op_id: OperationId,
     },
+    Workspace {
+        name: WorkspaceName,
+        target: ChangeId,
+    },
     /// Inert content (graph lines, process log entries, headers, ...).
     Text,
 }
@@ -42,6 +46,7 @@ pub enum SectionValue {
 pub enum Group {
     Conflicts,
     Changes,
+    Workspaces,
     Log,
 }
 

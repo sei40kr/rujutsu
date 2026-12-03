@@ -14,7 +14,7 @@ transient menus — without leaving the terminal.
 - **Log & revision buffers** — navigate the graph, expand sections, and open
   revisions to view their header and per-file diffs.
 - **Transient menus** — Magit-style popups for describe, commit, new, squash,
-  rebase, bookmark, push, fetch, log, restore, diff, revert, metaedit, and tag.
+  rebase, bookmark, push, fetch, log, restore, diff, revert, metaedit, tag, and workspace.
 - **Operation log** — browse `jj op log` and restore to a previous operation.
 - **Evolog** — inspect a change's evolution.
 - **Live refresh** — the repository is watched and buffers update as the
@@ -116,6 +116,7 @@ Defaults (override any of these via config; see below):
 | `V` | Revert |
 | `m` | Metaedit |
 | `t` | Tag |
+| `Z` | Workspace |
 
 In the operation-log buffer, `r` restores to the selected operation instead of
 opening the rebase menu.

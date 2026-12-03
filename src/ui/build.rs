@@ -76,6 +76,40 @@ pub fn build_status(t: &Theme, s: &StatusSnapshot, log_revset: Option<&Revset>) 
         root.children.push(g);
     }
 
+    // A lone workspace is the one you are in; listing it says nothing.
+    if s.workspaces.len() > 1 {
+        let mut g = Section::new(
+            0,
+            "group:workspaces",
+            SectionValue::Group(Group::Workspaces),
+            group_heading(t, format!("Workspaces ({})", s.workspaces.len())),
+        );
+        for w in &s.workspaces {
+            let marker = if w.current { "@ " } else { "  " };
+            let name_style = if w.current {
+                Style::new().fg(t.working_copy).bold()
+            } else {
+                Style::new()
+            };
+            g.children.push(Section::new(
+                g.id,
+                &format!("workspace:{}", w.name),
+                SectionValue::Workspace {
+                    name: w.name.clone(),
+                    target: w.target.clone(),
+                },
+                Line::from(vec![
+                    Span::styled(format!("{marker}{}", w.name), name_style),
+                    Span::raw(" "),
+                    Span::styled(w.target.to_string(), Style::new().fg(t.change_id)),
+                    Span::raw(" "),
+                    Span::raw(w.subject.clone()),
+                ]),
+            ));
+        }
+        root.children.push(g);
+    }
+
     if !s.log.is_empty() {
         let mut g = Section::new(
             0,
@@ -716,6 +750,32 @@ mod tests {
             headings,
             vec!["Conflicts (1)", "Working copy changes (1)", "Log Graph"]
         );
+    }
+
+    #[test]
+    fn status_lists_workspaces_only_when_there_are_several() {
+        use crate::jj::op::{ChangeId, WorkspaceName};
+        use crate::jj::types::WorkspaceRow;
+        let t = Theme::default();
+        let row = |n: &str, current| WorkspaceRow {
+            name: WorkspaceName::parse(n).unwrap(),
+            target: ChangeId::parse("abc").unwrap(),
+            subject: "wip".into(),
+            root: "/r".into(),
+            current,
+        };
+        let mut snapshot = StatusSnapshot {
+            workspaces: vec![row("default", true)],
+            ..StatusSnapshot::default()
+        };
+        assert!(build_status(&t, &snapshot, None).children.is_empty());
+
+        snapshot.workspaces.push(row("ws2", false));
+        let root = build_status(&t, &snapshot, None);
+        let group = &root.children[0];
+        assert_eq!(group.heading.to_string(), "Workspaces (2)");
+        assert_eq!(group.children[0].heading.to_string(), "@ default abc wip");
+        assert_eq!(group.children[1].heading.to_string(), "  ws2 abc wip");
     }
 
     #[test]
